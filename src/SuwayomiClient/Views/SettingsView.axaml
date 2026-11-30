@@ -1,0 +1,269 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Suwayomi.Client.ViewModels"
+             xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             xmlns:lucide="https://github.com/AIDotNet/TKCode.Arc/lucide"
+             x:Class="Suwayomi.Client.Views.SettingsView"
+             x:DataType="vm:SettingsViewModel"
+             x:CompileBindings="False">
+
+  <Grid RowDefinitions="Auto,*">
+
+    <!-- 吸底操作栏：状态与保存始终可触达 -->
+    <Grid Grid.Row="0" Margin="40,24,40,16" ColumnDefinitions="*,Auto" ColumnSpacing="16">
+      <StackPanel Grid.Column="0" Spacing="4" VerticalAlignment="Center">
+        <SelectableTextBlock Text="设置" Classes="display" />
+        <TextBlock Text="连接服务、配置 AI 视觉翻译，以及微调阅读体验"
+                   Classes="caption" Foreground="{arc:ArcDesignTokenResource TextSecondary}" />
+      </StackPanel>
+
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+        <arc:Button Variant="Secondary" Size="Small" VerticalAlignment="Center"
+                    Command="{Binding ReloadCommand}">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <lucide:LucideIcon Kind="RotateCcw" Size="16" />
+            <TextBlock Text="还原" VerticalAlignment="Center" />
+          </StackPanel>
+        </arc:Button>
+
+        <arc:Button Variant="Primary" Size="Small" VerticalAlignment="Center"
+                    Command="{Binding SaveCommand}">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <lucide:LucideIcon Kind="Save" Size="16" />
+            <TextBlock Text="保存并应用" VerticalAlignment="Center" FontWeight="SemiBold" />
+          </StackPanel>
+        </arc:Button>
+      </StackPanel>
+    </Grid>
+
+    <arc:ScrollArea Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Margin="40,6,40,60" Spacing="20">
+
+        <!-- ================================================= 服务器 -->
+        <arc:GlassCard>
+          <StackPanel Spacing="16">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+              <StackPanel Spacing="3">
+                <TextBlock Text="Suwayomi 服务" FontSize="15.5"
+                           FontWeight="{arc:ArcDesignTokenResource WeightMedium}"
+                           Foreground="{arc:ArcDesignTokenResource Foreground}" />
+                <TextBlock Text="GraphQL 接口 · 默认端口 4567" FontSize="{arc:ArcDesignTokenResource TypeSM}"
+                           Foreground="{arc:ArcDesignTokenResource TextSecondary}"
+                           TextWrapping="Wrap" />
+              </StackPanel>
+              <!-- 测试连接放在卡片右上角，和标题同一行 -->
+              <arc:Button Grid.Column="1" Variant="Secondary" Size="Small" VerticalAlignment="Top"
+                          MinHeight="0" Height="32" Command="{Binding TestServerCommand}" IsEnabled="{Binding !IsTesting}">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <lucide:LucideIcon Kind="Server" Size="15" />
+                  <TextBlock Text="测试连接" VerticalAlignment="Center" IsVisible="{Binding IsNotTesting}" />
+                  <TextBlock Text="测试中…" VerticalAlignment="Center" IsVisible="{Binding IsTesting}" />
+                </StackPanel>
+              </arc:Button>
+            </Grid>
+
+            <StackPanel Spacing="14">
+              <arc:Input Label="服务器地址" Width="520" HorizontalAlignment="Left"
+                         Text="{Binding ServerUrl, Mode=TwoWay}"
+                         Placeholder="http://localhost:4567" />
+
+              <!-- 账号认证默认收起，需要 HTTP Basic Auth 时才展开 -->
+              <StackPanel Spacing="10">
+                <arc:Button Variant="Text" Size="Small" Padding="0,0,0,0" MinHeight="0" MinWidth="0"
+                            HorizontalAlignment="Left" Command="{Binding ToggleServerAuthCommand}">
+                  <StackPanel Orientation="Horizontal" Spacing="7">
+                    <lucide:LucideIcon Kind="ChevronRight" Size="14" VerticalAlignment="Center"
+                                       IsVisible="{Binding !IsServerAuthExpanded}" />
+                    <lucide:LucideIcon Kind="ChevronDown" Size="14" VerticalAlignment="Center"
+                                       IsVisible="{Binding IsServerAuthExpanded}" />
+                    <TextBlock Text="账号认证（可选）" VerticalAlignment="Center" FontSize="12.5"
+                               Foreground="{arc:ArcDesignTokenResource TextSecondary}" />
+                    <arc:Badge Content="已填写" Tone="Info" Size="Small" IsVisible="{Binding HasServerAuth}" />
+                  </StackPanel>
+                </arc:Button>
+
+                <StackPanel Spacing="14" IsVisible="{Binding IsServerAuthExpanded}">
+                  <arc:Input Label="用户名（可选）" Width="520" HorizontalAlignment="Left"
+                             Text="{Binding Username, Mode=TwoWay}"
+                             Placeholder="HTTP Basic Auth" />
+
+                  <arc:Input Label="密码（可选）" Width="520" HorizontalAlignment="Left"
+                             Text="{Binding Password, Mode=TwoWay}"
+                             PasswordChar="●"
+                             Placeholder="留空表示无需认证" />
+                </StackPanel>
+              </StackPanel>
+            </StackPanel>
+          </StackPanel>
+        </arc:GlassCard>
+
+        <!-- ================================================= AI 翻译 -->
+        <arc:GlassCard>
+          <StackPanel Spacing="16">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+              <StackPanel Spacing="3">
+                <TextBlock Text="AI 漫画翻译" FontSize="15.5"
+                           FontWeight="{arc:ArcDesignTokenResource WeightMedium}"
+                           Foreground="{arc:ArcDesignTokenResource Foreground}" />
+                <TextBlock Text="视觉模型读取整页画面，自动框选文字气泡并就地替换为译文" FontSize="{arc:ArcDesignTokenResource TypeSM}"
+                           Foreground="{arc:ArcDesignTokenResource TextSecondary}"
+                           TextWrapping="Wrap" />
+              </StackPanel>
+              <!-- 模型配置已独立成「模型」页，这里只留入口与当前模型摘要 -->
+              <arc:Button Grid.Column="1" Variant="Secondary" Size="Small" VerticalAlignment="Top"
+                          MinHeight="0" Height="32" Command="{Binding OpenModelsCommand}">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <lucide:LucideIcon Kind="Sparkles" Size="15" />
+                  <TextBlock Text="管理翻译模型" VerticalAlignment="Center" />
+                </StackPanel>
+              </arc:Button>
+            </Grid>
+            <StackPanel Spacing="14">
+            <TextBlock Text="{Binding CurrentModelSummary}" Classes="caption"
+                       Foreground="{arc:ArcDesignTokenResource TextSecondary}"
+                       TextWrapping="Wrap" />
+
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <arc:Switch Content="本地 OCR 预识别" IsChecked="{Binding UseLocalOcr, Mode=TwoWay}"
+                          VerticalAlignment="Center" />
+              <arc:Select Width="150" HorizontalAlignment="Left"
+                          ItemsSource="{Binding OcrLanguages}"
+                          SelectedItem="{Binding OcrLanguage, Mode=TwoWay}" />
+              <!-- OCR 语言与原文语言都选 auto 时，先用哪套本地模型猜 -->
+              <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center"
+                          ToolTip.Tip="OCR 语言选 auto 时先用哪套模型：韩文（PP-OCRv5）/ 中英日（PP-OCRv6，含日文假名）；读不出它的招牌文字再换另一套兜底">
+                <TextBlock Text="auto 时先用" FontSize="{arc:ArcDesignTokenResource TypeSM}"
+                           VerticalAlignment="Center"
+                           Foreground="{arc:ArcDesignTokenResource TextSecondary}" />
+                <arc:Select Width="120" HorizontalAlignment="Left"
+                            ItemsSource="{Binding AutoOcrLanguages}"
+                            SelectedItem="{Binding AutoOcrFirst, Mode=TwoWay}" />
+              </StackPanel>
+            </StackPanel>
+
+            <TextBlock Text="{Binding OcrStatus}" Classes="micro" MaxWidth="620"
+                       TextWrapping="Wrap" Foreground="{arc:ArcDesignTokenResource TextMuted}"
+                       ToolTip.Tip="本地 PaddleOCR（PP-OCRv6 中英日 / PP-OCRv5 韩文，纯托管推理）找出文字与气泡位置，再把文本发给翻译模型：不耗 token、不要求模型支持图片、也不需要系统装语言包" />
+
+            <Grid ColumnDefinitions="250,250" ColumnSpacing="16" HorizontalAlignment="Left">
+              <arc:Select Grid.Column="0" Label="目标语言"
+                          ItemsSource="{Binding Languages}"
+                          SelectedItem="{Binding TargetLanguage, Mode=TwoWay}" />
+              <arc:Select Grid.Column="1" Label="原文语言"
+                          ItemsSource="{Binding SourceLanguages}"
+                          SelectedItem="{Binding SourceLanguage, Mode=TwoWay}" />
+            </Grid>
+
+            <Grid ColumnDefinitions="250,250" ColumnSpacing="16" HorizontalAlignment="Left">
+              <arc:Input Grid.Column="0" Label="预加载页数"
+                         Text="{Binding PreloadCountText, Mode=TwoWay}"
+                         Placeholder="20" Description="留空 = 加载整话" />
+              <arc:Input Grid.Column="1" Label="OCR 最大并发数"
+                         Text="{Binding OcrConcurrencyText, Mode=TwoWay}"
+                         Placeholder="1" Description="1 = 逐页；每 +1 多占一份 CPU，最多 4" />
+            </Grid>
+
+            <arc:Input Label="附加提示词" Width="620" HorizontalAlignment="Left"
+                       Text="{Binding ExtraPrompt, Mode=TwoWay}" Height="90"
+                       AcceptsReturn="True" TextWrapping="Wrap"
+                       Placeholder="例如：人名「リオ」译为「里奥」；语气保持简洁" />
+
+            <arc:Input Label="翻译黑名单" Width="620" HorizontalAlignment="Left"
+                       Text="{Binding TranslationBlacklist, Mode=TwoWay}" Height="90"
+                       AcceptsReturn="True" TextWrapping="Wrap"
+                       Placeholder="每行一个，例如：汉化组、Twitter、Discord"
+                       Description="原文只要包含其中任意一行内容，这一块就不翻译，也不会出现气泡" />
+
+            </StackPanel>
+          </StackPanel>
+        </arc:GlassCard>
+
+        <!-- ================================================= 阅读与外观 -->
+        <arc:GlassCard>
+          <StackPanel Spacing="16">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+              <StackPanel Spacing="3">
+                <TextBlock Text="阅读与外观" FontSize="15.5"
+                           FontWeight="{arc:ArcDesignTokenResource WeightMedium}"
+                           Foreground="{arc:ArcDesignTokenResource Foreground}" />
+                <TextBlock Text="翻译气泡的呈现方式与界面动效强度" FontSize="{arc:ArcDesignTokenResource TypeSM}"
+                           Foreground="{arc:ArcDesignTokenResource TextSecondary}"
+                           TextWrapping="Wrap" />
+              </StackPanel>
+            </Grid>
+            <StackPanel Spacing="14">
+          <StackPanel Spacing="16">
+            <arc:Slider Label="气泡不透明度" Width="420" HorizontalAlignment="Left"
+                        Minimum="0.35" Maximum="1" SmallChange="0.05"
+                        Value="{Binding BubbleOpacity, Mode=TwoWay}" />
+
+            <arc:Slider Label="译文字号缩放" Width="420" HorizontalAlignment="Left"
+                        Minimum="0.7" Maximum="1.6" SmallChange="0.05"
+                        Value="{Binding FontScale, Mode=TwoWay}" />
+
+            <arc:Slider Label="极光背景强度" Width="420" HorizontalAlignment="Left"
+                        Minimum="0" Maximum="2" SmallChange="0.1"
+                        Value="{Binding AuroraIntensity, Mode=TwoWay}" />
+
+            <arc:Switch Content="界面动画" IsChecked="{Binding Animations, Mode=TwoWay}"
+                        HorizontalAlignment="Left" />
+
+            <arc:Switch Content="窗口亚克力模糊" IsChecked="{Binding AcrylicWindow, Mode=TwoWay}"
+                        HorizontalAlignment="Left" />
+          </StackPanel>
+            </StackPanel>
+          </StackPanel>
+        </arc:GlassCard>
+
+        <!-- ================================================= 存储 -->
+        <arc:GlassCard>
+          <StackPanel Spacing="16">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+              <StackPanel Spacing="3">
+                <TextBlock Text="本地存储" FontSize="15.5"
+                           FontWeight="{arc:ArcDesignTokenResource WeightMedium}"
+                           Foreground="{arc:ArcDesignTokenResource Foreground}" />
+                <TextBlock Text="设置、图片缓存与翻译结果全部保存在本机" FontSize="{arc:ArcDesignTokenResource TypeSM}"
+                           Foreground="{arc:ArcDesignTokenResource TextSecondary}"
+                           TextWrapping="Wrap" />
+              </StackPanel>
+            </Grid>
+            <StackPanel Spacing="14">
+          <StackPanel Spacing="14">
+            <StackPanel Spacing="4">
+              <TextBlock Text="设置文件" Classes="micro"
+                         Foreground="{arc:ArcDesignTokenResource TextMuted}" />
+              <TextBlock Text="{Binding StoragePath}" Classes="caption" TextWrapping="Wrap"
+                         Foreground="{arc:ArcDesignTokenResource TextSecondary}" />
+            </StackPanel>
+
+            <StackPanel Spacing="4">
+              <TextBlock Text="翻译缓存" Classes="micro"
+                         Foreground="{arc:ArcDesignTokenResource TextMuted}" />
+              <TextBlock Text="{Binding TranslateStoragePath}" Classes="caption" TextWrapping="Wrap"
+                         Foreground="{arc:ArcDesignTokenResource TextSecondary}" />
+            </StackPanel>
+
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <arc:Button Variant="Secondary" Size="Small" Command="{Binding ClearImageCacheCommand}">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <lucide:LucideIcon Kind="ImageOff" Size="16" />
+                  <TextBlock Text="清空图片缓存" VerticalAlignment="Center" />
+                </StackPanel>
+              </arc:Button>
+              <arc:Button Variant="Secondary" Size="Small" Command="{Binding ClearTranslationsCommand}">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <lucide:LucideIcon Kind="Languages" Size="16" />
+                  <TextBlock Text="清空翻译缓存" VerticalAlignment="Center" />
+                </StackPanel>
+              </arc:Button>
+            </StackPanel>
+          </StackPanel>
+            </StackPanel>
+          </StackPanel>
+        </arc:GlassCard>
+
+      </StackPanel>
+    </arc:ScrollArea>
+  </Grid>
+</UserControl>

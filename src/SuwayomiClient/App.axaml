@@ -1,0 +1,28 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Suwayomi.Client.App">
+
+  <Application.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceInclude Source="avares://SuwayomiClient/Styles/Theme.axaml" />
+        <ResourceInclude Source="avares://SuwayomiClient/Styles/Icons.axaml" />
+      </ResourceDictionary.MergedDictionaries>
+
+      <!-- 把 Fluent 的强调色调色板重新指向我们的紫色，让开关、选中态
+           和焦点框不再像原生的 Windows 蓝。 -->
+      <Color x:Key="SystemAccentColor">#7C6BFF</Color>
+      <Color x:Key="SystemAccentColorDark1">#6A59F0</Color>
+      <Color x:Key="SystemAccentColorDark2">#5847E0</Color>
+      <Color x:Key="SystemAccentColorDark3">#4636C9</Color>
+      <Color x:Key="SystemAccentColorLight1">#8E7FFF</Color>
+      <Color x:Key="SystemAccentColorLight2">#A093FF</Color>
+      <Color x:Key="SystemAccentColorLight3">#B4A9FF</Color>
+    </ResourceDictionary>
+  </Application.Resources>
+
+  <Application.Styles>
+    <FluentTheme />
+    <StyleInclude Source="avares://SuwayomiClient/Styles/Styles.axaml" />
+  </Application.Styles>
+</Application>

@@ -1,0 +1,310 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Suwayomi.Client.ViewModels"
+        xmlns:controls="using:Suwayomi.Client.Controls"
+        xmlns:views="using:Suwayomi.Client.Views"
+        xmlns:conv="using:Suwayomi.Client.Converters"
+        xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+        xmlns:lucide="https://github.com/AIDotNet/TKCode.Arc/lucide"
+        x:Class="Suwayomi.Client.MainWindow"
+        x:DataType="vm:MainWindowViewModel"
+        x:CompileBindings="False"
+        Title="Suwayomi Aether"
+        Width="1440" Height="900"
+        MinWidth="1100" MinHeight="720"
+        WindowStartupLocation="CenterScreen"
+        Background="Transparent"
+        TransparencyLevelHint="AcrylicBlur"
+        WindowDecorations="BorderOnly"
+        ExtendClientAreaTitleBarHeightHint="-1"
+        Icon="/Assets/app.ico"
+        FontFamily="{StaticResource FontUi}">
+
+  <Window.Resources>
+    <conv:BoolToDoubleConverter x:Key="ScrimOpacity" True="0.86" False="1" />
+  </Window.Resources>
+
+  <Window.Styles>
+    <Style Selector="Border.nav">
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="Padding" Value="10,9" />
+      <Setter Property="Margin" Value="0,2" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <Style Selector="Border.nav:pointerover Border.navicon">
+      <Setter Property="Background" Value="{DynamicResource NavIconHoverBrush}" />
+    </Style>
+    <Style Selector="Border.nav.active:pointerover Border.navicon">
+      <Setter Property="Background" Value="{DynamicResource NavIconActiveHoverBrush}" />
+    </Style>
+    <Style Selector="Border.nav.active">
+      <Setter Property="Background" Value="{DynamicResource NavActiveBrush}" />
+    </Style>
+
+    <!-- 导航行用 Arc 的 ghost 按钮：外观全交给内层 Border.nav，
+         按钮自身不留底色，只保留点击与键盘可达性。 -->
+    <!-- 导航项容器默认按内容宽度摆放（ContentPresenter 默认 Left 对齐），
+         这里让每个容器撑满侧边栏，导航行才能占满宽度。 -->
+    <Style Selector="ItemsControl > ContentPresenter">
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    </Style>
+
+    <Style Selector="arc|Button.navbtn /template/ ContentPresenter">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Padding" Value="0" />
+    </Style>
+
+    <Style Selector="arc|Button.navbtn">
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="VerticalAlignment" Value="Top" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="IsPressScaleEnabled" Value="False" />
+    </Style>
+  </Window.Styles>
+
+  <!-- ================================================================ 图层 -->
+  <Grid arc:GlassBackdrop.Source="{Binding #Aurora}">
+    <Border Background="{DynamicResource WindowScrimBrush}"
+            Opacity="{Binding Settings.Appearance.AcrylicWindow, Converter={StaticResource ScrimOpacity}}" />
+    <controls:AuroraBackdrop x:Name="Aurora" Intensity="{Binding Settings.Appearance.AuroraIntensity}"
+                             Animate="{Binding AuroraAnimate}" />
+    <Border IsHitTestVisible="False" Background="{DynamicResource WindowVeilBrush}" />
+
+    <Grid RowDefinitions="Auto,*">
+      <Grid.ColumnDefinitions>
+        <!-- 侧栏宽度交给 Border 自己撑（Auto），这样它的 Width 可以挂动画，
+             进出阅读器时侧栏滑动与内容区交叉淡入同拍，而不是瞬间跳位。 -->
+        <ColumnDefinition Width="Auto" />
+        <ColumnDefinition Width="*" />
+      </Grid.ColumnDefinitions>
+
+      <!-- ============================================================ 标题栏 -->
+      <Border x:Name="TitleBar" Grid.Row="0" Grid.ColumnSpan="2"
+              Height="{Binding TitleBarHeightValue}"
+              Opacity="{Binding TitleBarOpacity}"
+              IsHitTestVisible="{Binding ShowTitleBar}"
+              Background="Transparent"
+              PointerPressed="TitleBar_PointerPressed">
+        <!-- 标题栏高度与透明度都走动画：阅读器是沉浸态，返回时它要和侧栏、
+             内容区一起在同一段时间里复位，不能一瞬间弹出 46px 把内容往下挤。 -->
+        <Border.Transitions>
+          <Transitions>
+            <DoubleTransition Property="Height" Duration="0:0:0.24" Easing="CubicEaseOut" />
+            <DoubleTransition Property="Opacity" Duration="0:0:0.24" Easing="CubicEaseOut" />
+          </Transitions>
+        </Border.Transitions>
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" Margin="18,0,0,0"
+                      VerticalAlignment="Center">
+            <Border Width="22" Height="22" CornerRadius="6" ClipToBounds="True">
+              <Image Source="avares://SuwayomiClient/Assets/brand-mark.png" Stretch="UniformToFill" />
+            </Border>
+            <TextBlock Text="Suwayomi Aether" FontSize="12.5" FontWeight="SemiBold"
+                       Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
+            <!-- 外观切换按钮放在左侧品牌旁；窗口三连仍然在右侧。 -->
+            <arc:ThemeSwitcher x:Name="ThemeSwitch" Variant="Reveal" IsIconOnly="True"
+                               Margin="4,0,0,0" VerticalAlignment="Center"
+                               ThemeChangeRequested="OnThemeChangeRequested" />
+          </StackPanel>
+
+          <!-- Arc 的窗口按钮：跟随主题，最大化按钮交给系统（Snap Layouts）。 -->
+          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" Margin="0,0,6,0"
+                      VerticalAlignment="Center">
+            <arc:WindowCaptionButtons VerticalAlignment="Center" />
+          </StackPanel>
+        </Grid>
+      </Border>
+
+      <!-- ============================================================ 侧边栏 -->
+      <Border Grid.Row="1" Grid.Column="0" Background="Transparent"
+              BorderThickness="0"
+              Width="{Binding SidebarWidthValue}"
+              Opacity="{Binding SidebarOpacity}"
+              IsHitTestVisible="{Binding IsSidebarVisible}"
+              ClipToBounds="True">
+        <!-- 侧栏宽度动画与内容区 CrossFade（0.2s）接力：进出阅读器时侧栏是「滑开」
+             而不是「消失」，内容区宽度也随之一齐变化。 -->
+        <Border.Transitions>
+          <Transitions>
+            <DoubleTransition Property="Width" Duration="0:0:0.24" Easing="CubicEaseOut" />
+            <DoubleTransition Property="Opacity" Duration="0:0:0.24" Easing="CubicEaseOut" />
+          </Transitions>
+        </Border.Transitions>
+        <Panel>
+          <!-- 侧栏底做成磨砂玻璃：把背景那层极光再画一份并模糊，再蒙一层半透明薄纱，
+               这样侧栏透出后面的光斑，而不是一块实心奶白板。 -->
+          <controls:AuroraBackdrop Intensity="{Binding Settings.Appearance.AuroraIntensity}" Animate="False">
+            <controls:AuroraBackdrop.Effect>
+              <BlurEffect Radius="64" />
+            </controls:AuroraBackdrop.Effect>
+            <!-- 模糊层在右缘渐隐，和内容区的底色接上：否则模糊前后的色差会在侧栏
+                 边界留下一道竖线，看起来像描了边框。 -->
+            <controls:AuroraBackdrop.OpacityMask>
+              <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
+                <LinearGradientBrush.GradientStops>
+                  <GradientStop Color="#FFFFFFFF" Offset="0" />
+                  <GradientStop Color="#FFFFFFFF" Offset="0.86" />
+                  <GradientStop Color="#00FFFFFF" Offset="1" />
+                </LinearGradientBrush.GradientStops>
+              </LinearGradientBrush>
+            </controls:AuroraBackdrop.OpacityMask>
+          </controls:AuroraBackdrop>
+          <Border Background="{DynamicResource SidebarVeilBrush}" Opacity="0.62" IsHitTestVisible="False">
+            <!-- 薄纱同样在右缘渐隐，让磨砂面自然融进内容区，边界没有一条硬边。 -->
+            <Border.OpacityMask>
+              <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
+                <LinearGradientBrush.GradientStops>
+                  <GradientStop Color="#FFFFFFFF" Offset="0" />
+                  <GradientStop Color="#FFFFFFFF" Offset="0.88" />
+                  <GradientStop Color="#00FFFFFF" Offset="1" />
+                </LinearGradientBrush.GradientStops>
+              </LinearGradientBrush>
+            </Border.OpacityMask>
+          </Border>
+          <Grid RowDefinitions="Auto,*,Auto" Margin="14,18,14,16">
+
+          <!-- 品牌 + 导航 -->
+          <StackPanel Grid.Row="0" Spacing="14">
+            <StackPanel Orientation="Horizontal" Spacing="11" Margin="4,0,0,6">
+              <Border Width="34" Height="34" CornerRadius="10" ClipToBounds="True"
+                      BoxShadow="0 8 20 0 #59000000">
+                <Image Source="avares://SuwayomiClient/Assets/brand-mark.png" Stretch="UniformToFill" />
+              </Border>
+              <StackPanel VerticalAlignment="Center" Spacing="1">
+                <TextBlock Text="Aether" FontSize="15" FontWeight="Bold" LetterSpacing="0.4" />
+                <TextBlock Text="漫画阅读室" Classes="micro" Foreground="{DynamicResource TextTertiaryBrush}" />
+              </StackPanel>
+            </StackPanel>
+
+            <ItemsControl ItemsSource="{Binding NavItems}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:NavItem">
+                  <arc:Button Classes="navbtn" Variant="Ghost" Height="54" Padding="0"
+                              HorizontalAlignment="Stretch"
+                              HorizontalContentAlignment="Stretch"
+                              VerticalContentAlignment="Center"
+                              IsPressScaleEnabled="False"
+                              Command="{Binding $parent[Window].DataContext.NavigateCommand}"
+                              CommandParameter="{Binding}">
+                    <Border Classes="nav" Classes.active="{Binding IsActive}"
+                            HorizontalAlignment="Stretch"
+                            Width="{Binding $parent[Button].Bounds.Width}">
+                      <Grid ColumnDefinitions="Auto,*,Auto">
+                        <Border Grid.Column="0" Width="30" Height="30" CornerRadius="9"
+                                Background="{DynamicResource NavIconBrush}" VerticalAlignment="Center"
+                                Classes="navicon" Classes.active-child="{Binding IsActive}">
+                          <controls:Icon Data="{Binding Icon}" Width="16" Height="16"
+                                         Foreground="{DynamicResource TextSecondaryBrush}"
+                                         HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center" Spacing="1">
+                          <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="Medium" />
+                          <TextBlock Text="{Binding Caption}" Classes="micro"
+                                     Foreground="{DynamicResource TextTertiaryBrush}" />
+                        </StackPanel>
+                        <Border Grid.Column="2" Width="3" Height="18" CornerRadius="2"
+                                Background="{DynamicResource AccentBrush}" VerticalAlignment="Center"
+                                IsVisible="{Binding IsActive}" />
+                      </Grid>
+                    </Border>
+                  </arc:Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <Border Height="1" Background="{DynamicResource HairlineBrush}" Margin="6,4" />
+
+            <StackPanel Spacing="9" Margin="6,0">
+              <TextBlock Text="翻译引擎" Classes="micro" Foreground="{DynamicResource TextTertiaryBrush}" />
+              <Border CornerRadius="12" Background="{DynamicResource GlassFillBrush}" Padding="11,10">
+                <StackPanel Spacing="5">
+                  <StackPanel Orientation="Horizontal" Spacing="7">
+                    <Ellipse Width="6" Height="6" VerticalAlignment="Center"
+                             Fill="{DynamicResource Accent3Brush}"
+                             IsVisible="{Binding $parent[Window].DataContext.AiReady}" />
+                    <Ellipse Width="6" Height="6" VerticalAlignment="Center"
+                             Fill="{DynamicResource WarnBrush}"
+                             IsVisible="{Binding $parent[Window].DataContext.AiNotReady}" />
+                    <TextBlock Text="{Binding $parent[Window].DataContext.AiStatus}"
+                               Classes="micro" Foreground="{DynamicResource TextSecondaryBrush}"
+                               TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+                  <TextBlock Text="视觉模型可框选气泡并译为目标语言"
+                             Classes="micro" Foreground="{DynamicResource TextTertiaryBrush}"
+                             TextWrapping="Wrap" LineHeight="15" />
+                </StackPanel>
+              </Border>
+            </StackPanel>
+          </StackPanel>
+
+          <!-- 状态页脚 -->
+          <StackPanel Grid.Row="2" Spacing="10">
+            <Border Height="1" Background="{DynamicResource HairlineBrush}" Margin="6,0,6,4" />
+            <Border CornerRadius="12" Background="{DynamicResource GlassFillBrush}" Padding="11,9" ToolTip.Tip="{Binding StatusDetail}">
+              <StackPanel Spacing="3">
+                <StackPanel Orientation="Horizontal" Spacing="7">
+                  <Ellipse Width="6" Height="6" VerticalAlignment="Center">
+                    <Ellipse.Fill>
+                      <SolidColorBrush Color="#4ADEC0" />
+                    </Ellipse.Fill>
+                  </Ellipse>
+                  <TextBlock Text="{Binding ServerStatus}" FontSize="11.5" FontWeight="SemiBold" />
+                </StackPanel>
+                <TextBlock Text="{Binding StatusDetail}" Classes="micro"
+                           Foreground="{DynamicResource TextTertiaryBrush}"
+                           TextTrimming="CharacterEllipsis" MaxLines="1" />
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </Grid>
+        </Panel>
+      </Border>
+
+      <!-- ============================================================ 内容区 -->
+      <!-- 切页动画交给 PageHost 自己的「淡入 + 上浮」（MainWindow.axaml.cs 里用 Animation 播放），
+           不再用 CrossFade 让新旧两页半透明地叠在一起：两页各带一屏封面与玻璃卡片，
+           交叉期间既要双份渲染又把画面糊成一片，是之前切换看着不顺的主因。 -->
+      <Border x:Name="PageHost" Grid.Row="1" Grid.Column="1"
+              RenderTransformOrigin="0.5,0.5" ClipToBounds="True">
+        <Border.RenderTransform>
+          <TranslateTransform />
+        </Border.RenderTransform>
+        <ContentControl Content="{Binding Current}"
+                        HorizontalContentAlignment="Stretch"
+                        VerticalContentAlignment="Stretch">
+          <ContentControl.DataTemplates>
+          <DataTemplate DataType="vm:LibraryViewModel">
+            <views:LibraryView />
+          </DataTemplate>
+          <DataTemplate DataType="vm:MangaDetailViewModel">
+            <views:MangaDetailView />
+          </DataTemplate>
+          <DataTemplate DataType="vm:ReaderViewModel">
+            <views:ReaderView />
+          </DataTemplate>
+          <DataTemplate DataType="vm:HistoryViewModel">
+            <views:HistoryView />
+          </DataTemplate>
+          <DataTemplate DataType="vm:BrowseViewModel">
+            <views:BrowseView />
+          </DataTemplate>
+          <DataTemplate DataType="vm:ExtensionsViewModel">
+            <views:ExtensionsView />
+          </DataTemplate>
+          <DataTemplate DataType="vm:ModelsViewModel">
+            <views:ModelsView />
+          </DataTemplate>
+          <DataTemplate DataType="vm:SettingsViewModel">
+            <views:SettingsView />
+          </DataTemplate>
+        </ContentControl.DataTemplates>
+        </ContentControl>
+      </Border>
+    </Grid>
+  </Grid>
+</Window>

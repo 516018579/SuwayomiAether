@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <RootNamespace>Suwayomi.Client</RootNamespace>
+    <AssemblyName>SuwayomiClient</AssemblyName>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <ServerGarbageCollection>true</ServerGarbageCollection>
+    <EnableCompressionInSingleFile>false</EnableCompressionInSingleFile>
+    <NoWarn>$(NoWarn);CS0618;AVLN3001</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <AvaloniaResource Include="Assets\**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="12.2.0" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.0" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.0" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.0" />
+    <PackageReference Include="Avalonia.Controls.WebView" Version="12.1.2" />
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+    <PackageReference Include="TinyPinyin.Net" Version="1.0.2" />
+    <!-- 本地 OCR：纯 C# 推理（SS.PaddleOCR，源码在 D:\Project\SimdPaddleOCR），模型全部内嵌在模型包里。 -->
+    <PackageReference Include="SS.PaddleOCR" Version="1.0.2" />
+    <PackageReference Include="SS.PaddleOCR.Models.ChineseV6Small" Version="1.0.1" />
+    <PackageReference Include="SS.PaddleOCR.Models.KoreanV5Mobile" Version="1.0.2" />
+    <PackageReference Include="TKCode.Arc" Version="1.3.1" />
+    <PackageReference Include="TKCode.Arc.Icons.Lucide" Version="1.3.1" />
+    <PackageReference Include="TKCode.Arc.Special" Version="1.3.1" />
+  </ItemGroup>
+
+</Project>

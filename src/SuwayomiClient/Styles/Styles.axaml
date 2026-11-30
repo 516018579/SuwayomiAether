@@ -1,0 +1,573 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+        xmlns:lucide="https://github.com/AIDotNet/TKCode.Arc/lucide">
+
+  <Styles.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceInclude Source="avares://SuwayomiClient/Styles/Theme.axaml" />
+      </ResourceDictionary.MergedDictionaries>
+    </ResourceDictionary>
+  </Styles.Resources>
+
+  <!-- ============================================================ 根 -->
+  <Style Selector="Window">
+    <Setter Property="FontFamily" Value="{StaticResource FontUi}" />
+    <Setter Property="FontSize" Value="{StaticResource FontSizeBody}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+
+  <!-- 弹层宿主（PopupRoot）带着主题灰底，会在圆角外侧露出四个灰角；统一清成透明。 -->
+  <Style Selector="PopupRoot">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+
+  <Style Selector="UserControl">
+    <Setter Property="FontFamily" Value="{StaticResource FontUi}" />
+    <Setter Property="FontSize" Value="{StaticResource FontSizeBody}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+  </Style>
+
+  <!-- 刷新类按钮的图标：忙碌时匀速旋转，停下立刻恢复静止。
+       只有挂上 .spin 类（由 IsBusy 绑定）的图标才会动，其他图标不受影响。 -->
+  <Style Selector="lucide|LucideIcon.spin">
+    <Setter Property="RenderTransform">
+      <RotateTransform />
+    </Setter>
+    <Style.Animations>
+      <Animation Duration="0:0:0.9" IterationCount="INFINITE">
+        <KeyFrame Cue="0%">
+          <Setter Property="RotateTransform.Angle" Value="0" />
+        </KeyFrame>
+        <KeyFrame Cue="100%">
+          <Setter Property="RotateTransform.Angle" Value="360" />
+        </KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
+
+  <!-- 可选中标题：右键即复制（见 LibraryView），所以原生文本右键菜单
+     （复制 / 全选）绝不能盖在它上面弹出。 -->
+  <Style Selector="SelectableTextBlock">
+    <Setter Property="ContextFlyout" Value="{x:Null}" />
+  </Style>
+
+  <!-- 不在这里强制 Foreground：Arc 组件的文字颜色来自它们自己的模板
+       （按钮的变体色、徽标的色调），样式设值会盖掉模板里的 TextElement.Foreground，
+       让所有 Arc 按钮一律变成主文字色。未显式着色的 TextBlock 继承 Window 的 Foreground。 -->
+  <Style Selector=":is(TextBlock)">
+    <Setter Property="TextWrapping" Value="NoWrap" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+
+  <Style Selector=":is(TextBlock).h1">
+    <Setter Property="FontSize" Value="{StaticResource FontSizeH1}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="LetterSpacing" Value="-0.4" />
+  </Style>
+
+  <Style Selector=":is(TextBlock).h2">
+    <Setter Property="FontSize" Value="{StaticResource FontSizeH2}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="LetterSpacing" Value="-0.2" />
+  </Style>
+
+  <Style Selector=":is(TextBlock).h3">
+    <Setter Property="FontSize" Value="{StaticResource FontSizeH3}" />
+    <Setter Property="FontWeight" Value="Medium" />
+  </Style>
+
+  <Style Selector=":is(TextBlock).display">
+    <Setter Property="FontSize" Value="{StaticResource FontSizeDisplay}" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="LetterSpacing" Value="-0.8" />
+  </Style>
+
+  <Style Selector=":is(TextBlock).caption">
+    <Setter Property="FontSize" Value="{StaticResource FontSizeCaption}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+  </Style>
+
+  <Style Selector=":is(TextBlock).micro">
+    <Setter Property="FontSize" Value="{StaticResource FontSizeMicro}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextTertiaryBrush}" />
+  </Style>
+
+  <Style Selector=":is(TextBlock).muted">
+    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+  </Style>
+
+  <Style Selector=":is(TextBlock).dim">
+    <Setter Property="Foreground" Value="{DynamicResource TextTertiaryBrush}" />
+  </Style>
+
+  <Style Selector=":is(TextBlock).section">
+    <Setter Property="FontSize" Value="{StaticResource FontSizeCaption}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Foreground" Value="{DynamicResource TextTertiaryBrush}" />
+    <Setter Property="LetterSpacing" Value="1.4" />
+  </Style>
+
+  <!-- ============================================================ 玻璃质感表面 -->
+  <Style Selector="Border.glass">
+    <Setter Property="Background" Value="{DynamicResource GlassGradientBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource GlassBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="{StaticResource RadiusLg}" />
+  </Style>
+
+  <Style Selector="Border.glass-strong">
+    <Setter Property="Background" Value="{DynamicResource GlassSheenBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource GlassBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="{StaticResource RadiusLg}" />
+  </Style>
+
+  <Style Selector="Border.panel">
+    <Setter Property="Background" Value="{DynamicResource BgElev1Brush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource HairlineBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="{StaticResource RadiusLg}" />
+  </Style>
+
+  <Style Selector="Border.divider">
+    <Setter Property="Height" Value="1" />
+    <Setter Property="Background" Value="{DynamicResource HairlineBrush}" />
+  </Style>
+
+  <!-- ============================================================ 按钮 -->
+  <!-- 基础样式只作用于原生按钮：arc:Button 派生自 Button，若不过滤，
+       它会连带被这里清零背景、改写内边距和模板，Arc 自带的外观就没了。 -->
+  <Style Selector="Button:not(arc|Button)">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="14,9" />
+    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="FontSize" Value="{StaticResource FontSizeBody}" />
+    <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.16" />
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.16" />
+        <DoubleTransition Property="Opacity" Duration="0:0:0.16" />
+      </Transitions>
+    </Setter>
+  </Style>
+
+  <Style Selector="Button:not(arc|Button) /template/ ContentPresenter">
+    <Setter Property="CornerRadius" Value="{TemplateBinding CornerRadius}" />
+  </Style>
+
+  <!-- 主按钮 -->
+  <Style Selector="Button.primary">
+    <Setter Property="Background" Value="{DynamicResource AccentGradientBrush}" />
+    <Setter Property="Foreground" Value="#FFFFFF" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Padding" Value="18,10" />
+    <Setter Property="CornerRadius" Value="11" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Name="PART_Shell"
+                CornerRadius="{TemplateBinding CornerRadius}"
+                Background="{TemplateBinding Background}"
+                BoxShadow="0 6 22 -6 #8C7C6BFF">
+          <ContentPresenter Name="PART_Content"
+                            Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}"
+                            Padding="{TemplateBinding Padding}"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            TextElement.Foreground="{TemplateBinding Foreground}"
+                            TextElement.FontWeight="{TemplateBinding FontWeight}"
+                            TextElement.FontSize="{TemplateBinding FontSize}" />
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+
+  <Style Selector="Button.primary:pointerover /template/ Border#PART_Shell">
+    <Setter Property="Background" Value="{DynamicResource AccentGradientHoverBrush}" />
+    <Setter Property="BoxShadow" Value="0 8 28 -6 #B37C6BFF" />
+  </Style>
+
+  <Style Selector="Button.primary:pressed /template/ Border#PART_Shell">
+    <Setter Property="RenderTransform" Value="scale(0.985)" />
+  </Style>
+
+  <Style Selector="Button.primary:disabled">
+    <Setter Property="Opacity" Value="0.45" />
+  </Style>
+
+  <!-- Arc 的 Primary 变体在深色主题下会落到浅灰底（白字几乎不可读），统一改成本应用的强调色渐变 -->
+  <Style Selector="arc|Button:primary">
+    <Setter Property="Background" Value="{DynamicResource AccentGradientBrush}" />
+    <Setter Property="Foreground" Value="#FFFFFFFF" />
+    <!-- Primary 只保留渐变底色：Arc 默认会描一圈边框，深色主题下看起来发脏 -->
+    <Setter Property="BorderThickness" Value="0" />
+  </Style>
+
+  <Style Selector="arc|Button:primary:pointerover">
+    <Setter Property="Background" Value="{DynamicResource AccentGradientHoverBrush}" />
+  </Style>
+
+  <!-- 幽灵按钮 -->
+  <Style Selector="Button.ghost">
+    <Setter Property="Background" Value="{DynamicResource GlassFillBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource GlassBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <!-- 模板会遵循这两个属性，因此内容需要撑满按钮的幽灵按钮
+         （文字靠左、图标钉在右侧）可以用局部的 HorizontalContentAlignment="Stretch"
+         主动选择拉伸，而不是被居中。 -->
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Name="PART_Shell"
+                CornerRadius="{TemplateBinding CornerRadius}"
+                Background="{TemplateBinding Background}"
+                BorderBrush="{TemplateBinding BorderBrush}"
+                BorderThickness="{TemplateBinding BorderThickness}">
+          <ContentPresenter Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}"
+                            Padding="{TemplateBinding Padding}"
+                            HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                            VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                            HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                            VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
+                            TextElement.Foreground="{TemplateBinding Foreground}" />
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+
+  <Style Selector="Button.ghost:pointerover /template/ Border#PART_Shell">
+    <Setter Property="Background" Value="{DynamicResource GlassFillHoverBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource GlassBorderStrongBrush}" />
+  </Style>
+
+  <Style Selector="Button.ghost:pressed /template/ Border#PART_Shell">
+    <Setter Property="RenderTransform" Value="scale(0.985)" />
+  </Style>
+
+  <!-- 图标按钮 -->
+  <Style Selector="Button.icon">
+    <Setter Property="Width" Value="38" />
+    <Setter Property="Height" Value="38" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="CornerRadius" Value="11" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Name="PART_Shell"
+                CornerRadius="{TemplateBinding CornerRadius}"
+                Background="{TemplateBinding Background}">
+          <ContentPresenter Content="{TemplateBinding Content}"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            TextElement.Foreground="{TemplateBinding Foreground}" />
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+
+  <Style Selector="Button.icon:pointerover /template/ Border#PART_Shell">
+    <Setter Property="Background" Value="{DynamicResource GlassFillHoverBrush}" />
+  </Style>
+
+  <Style Selector="Button.icon:pointerover">
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+  </Style>
+
+  <Style Selector="Button.icon:pressed /template/ Border#PART_Shell">
+    <Setter Property="RenderTransform" Value="scale(0.94)" />
+  </Style>
+
+  <!-- 纯色 / 卡片按钮：没有边框装饰，外观完全由内容决定 -->
+  <Style Selector="Button.plain, Button.card">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="CornerRadius" Value="14" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="VerticalContentAlignment" Value="Top" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Name="PART_Shell"
+                CornerRadius="{TemplateBinding CornerRadius}"
+                Background="Transparent">
+          <ContentPresenter Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}"
+                            HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                            VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                            TextElement.Foreground="{TemplateBinding Foreground}" />
+        </Border>
+      </ControlTemplate>
+    </Setter>
+    <Setter Property="Transitions">
+      <Transitions>
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.2" />
+      </Transitions>
+    </Setter>
+  </Style>
+
+  <Style Selector="Button.plain:pointerover, Button.card:pointerover">
+    <Setter Property="RenderTransform" Value="translate(0px,-4px)" />
+  </Style>
+
+  <Style Selector="Button.plain:pressed, Button.card:pressed">
+    <Setter Property="RenderTransform" Value="scale(0.985)" />
+  </Style>
+
+  <!-- 窗口标题按钮（标题栏 + 阅读器工具栏） -->
+  <Style Selector="Button.winbtn">
+    <Setter Property="Width" Value="40" />
+    <Setter Property="Height" Value="30" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button.winbtn:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource GlassFillHoverBrush}" />
+  </Style>
+  <Style Selector="Button.winbtn.close:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#E6E5484D" />
+  </Style>
+
+  <Style Selector="Button.link">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+    <Setter Property="Padding" Value="2,0" />
+    <Setter Property="FontSize" Value="{StaticResource FontSizeCaption}" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+
+  <Style Selector="Button.link:pointerover">
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+  </Style>
+
+  <!-- ============================================================ 输入控件 -->
+  <Style Selector="TextBox">
+    <Setter Property="Background" Value="{DynamicResource GlassFieldBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource GlassBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="Padding" Value="12,9" />
+    <Setter Property="MinHeight" Value="38" />
+    <Setter Property="FontSize" Value="{StaticResource FontSizeBody}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+    <Setter Property="SelectionBrush" Value="{DynamicResource AccentSoftStrongBrush}" />
+    <Setter Property="CaretBrush" Value="{DynamicResource AccentBrush}" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+
+  <Style Selector="TextBox:focus">
+    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+    <Setter Property="Background" Value="{DynamicResource GlassFieldFocusBrush}" />
+  </Style>
+
+  <Style Selector="TextBox /template/ TextBlock#PART_Watermark">
+    <Setter Property="Foreground" Value="{DynamicResource TextTertiaryBrush}" />
+  </Style>
+
+  <Style Selector="ComboBox">
+    <Setter Property="Background" Value="{DynamicResource GlassFieldBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource GlassBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="Padding" Value="12,8" />
+    <Setter Property="MinHeight" Value="38" />
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+  </Style>
+
+  <Style Selector="ComboBox:pointerover">
+    <Setter Property="BorderBrush" Value="{DynamicResource GlassBorderStrongBrush}" />
+  </Style>
+
+  <!-- 去掉下拉折角箭头背后的原生灰条 -->
+  <Style Selector="ComboBox /template/ Button">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="6,0" />
+    <Setter Property="Margin" Value="0,3,3,3" />
+  </Style>
+
+  <Style Selector="ComboBox /template/ Button:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+
+  <Style Selector="ComboBox /template/ PathIcon">
+    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+  </Style>
+
+  <Style Selector="ComboBoxItem">
+    <Setter Property="Padding" Value="12,8" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+  </Style>
+
+  <Style Selector="ToggleSwitch">
+    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+    <Setter Property="MinHeight" Value="32" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+
+  <Style Selector="CheckBox">
+    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+    <Setter Property="MinHeight" Value="30" />
+  </Style>
+
+  <Style Selector="Slider">
+    <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+    <Setter Property="MinHeight" Value="24" />
+  </Style>
+
+  <!-- ============================================================ 滚动条 -->
+  <Style Selector="ScrollBar">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Width" Value="8" />
+    <Setter Property="MinWidth" Value="8" />
+  </Style>
+
+  <Style Selector="ScrollBar /template/ Thumb">
+    <Setter Property="Background" Value="{DynamicResource ScrollThumbBrush}" />
+    <Setter Property="CornerRadius" Value="4" />
+    <Setter Property="MinWidth" Value="4" />
+    <Setter Property="MinHeight" Value="24" />
+  </Style>
+
+  <Style Selector="ScrollBar:pointerover /template/ Thumb">
+    <Setter Property="Background" Value="{DynamicResource ScrollThumbHoverBrush}" />
+  </Style>
+
+  <Style Selector="ScrollViewer">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+
+  <!-- 在玻璃质感的布局里 Fluent 的箭头是噪音：只保留滑块滚动 -->
+  <Style Selector="ScrollBar /template/ RepeatButton">
+    <Setter Property="IsVisible" Value="False" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="Height" Value="0" />
+  </Style>
+
+  <Style Selector="ScrollViewer /template/ ScrollBar:horizontal">
+    <Setter Property="Height" Value="8" />
+    <Setter Property="MinHeight" Value="8" />
+  </Style>
+
+  <!-- ============================================================ 提示 / 弹层 -->
+  <Style Selector="ToolTip">
+    <Setter Property="Background" Value="{DynamicResource PopupFillBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource GlassBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="9,6" />
+    <Setter Property="FontSize" Value="{StaticResource FontSizeCaption}" />
+  </Style>
+
+  <!-- ============================================================ 进度 -->
+  <Style Selector="ProgressBar">
+    <Setter Property="Foreground" Value="{DynamicResource AccentGradientBrush}" />
+    <Setter Property="Background" Value="{DynamicResource GlassTrackBrush}" />
+    <Setter Property="CornerRadius" Value="3" />
+    <Setter Property="MinHeight" Value="6" />
+    <Setter Property="Height" Value="6" />
+  </Style>
+
+  <!-- ============================================================ 标签 + 胶囊 -->
+  <!-- 侧边栏导航：图标块随选中行一起点亮 -->
+  <Style Selector="Border.active-child">
+    <Setter Property="Background" Value="{DynamicResource AccentSoftStrongBrush}" />
+  </Style>
+
+  <Style Selector="Border.pill">
+    <Setter Property="CornerRadius" Value="999" />
+    <Setter Property="Padding" Value="10,4" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Background" Value="{DynamicResource GlassFillBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource GlassBorderSoftBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+  </Style>
+
+  <Style Selector="Border.chip">
+    <Setter Property="CornerRadius" Value="7" />
+    <Setter Property="Padding" Value="8,3" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Background" Value="{DynamicResource GlassChipBrush}" />
+  </Style>
+
+  <Style Selector="Border.card-hover">
+    <Setter Property="CornerRadius" Value="16" />
+    <Setter Property="Background" Value="{DynamicResource GlassFillBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource GlassBorderSoftBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+  </Style>
+
+  <!-- ============================================================ 入场动画
+       在 Avalonia 11 中，若没有自定义动画器，关键帧动画无法驱动 RenderTransform，
+       因此入场动效改用 TranslateTransform + Transitions 实现
+       （见 Views/LibraryView.axaml.cs 的 Stagger()）。 -->
+
+  <Style Selector="Border.hoverable">
+    <Setter Property="Transitions">
+      <Transitions>
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.2" Easing="CubicEaseOut" />
+        <BoxShadowsTransition Property="BoxShadow" Duration="0:0:0.24" />
+      </Transitions>
+    </Setter>
+    <Setter Property="RenderTransform" Value="scale(1)" />
+    <Setter Property="BoxShadow" Value="0 8 24 0 #33000000" />
+  </Style>
+
+  <Style Selector="Border.hoverable:pointerover">
+    <Setter Property="RenderTransform" Value="scale(1.022)" />
+    <Setter Property="BoxShadow" Value="0 18 44 0 #59000000" />
+  </Style>
+
+  <!-- ============================================================ 列表滚动条
+       历史 / 扩展这两个列表的滚动由 ListBox 自带的 ScrollViewer 负责，光换外层控件没用，
+       必须重写模板把模板里的 PART_ScrollViewer 换成 arc:ScrollArea（它继承 ScrollViewer，
+       ListBox 仍能按名字找到它，虚拟化不受影响）。 -->
+  <Style Selector="ListBox.histlist">
+    <Setter Property="Template">
+      <ControlTemplate>
+        <arc:ScrollArea Name="PART_ScrollViewer" Background="Transparent"
+                        HorizontalScrollBarVisibility="Disabled"
+                        VerticalScrollBarVisibility="Hidden">
+          <ItemsPresenter Name="PART_ItemsPresenter"
+                          ItemsPanel="{TemplateBinding ItemsPanel}" />
+        </arc:ScrollArea>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+
+  <!-- 历史列表的滚动条整根藏掉：Arc 的 ScrollArea 自己画一层 overlay 刻度（不是标准 ScrollBar，
+       也不受 VerticalScrollBarVisibility 管），所以把它的滚动条控件设为不可见，滚动本身照旧。
+       注意别再给 arc:ScrollArea 设 ThumbBrush：该字段在 XAML 里访问会抛 FieldAccessException。 -->
+  <Style Selector="ListBox.histlist arc|ScrollAreaScrollbar">
+    <Setter Property="Opacity" Value="0" />
+    <Setter Property="IsHitTestVisible" Value="False" />
+  </Style>
+
+  <!-- 悬浮提示整体鼠标穿透：气泡若落在指针底下会抢走命中，封面的悬停状态就会闪断。 -->
+  <Style Selector="ToolTip">
+    <Setter Property="IsHitTestVisible" Value="False" />
+  </Style>
+  <Style Selector="arc|Tooltip">
+    <Setter Property="IsHitTestVisible" Value="False" />
+  </Style>
+
+</Styles>

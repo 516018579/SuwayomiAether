@@ -1,0 +1,41 @@
+
+param([string]$Tag="slow")
+$ErrorActionPreference='Stop'
+Get-Process SuwayomiClient -ErrorAction SilentlyContinue | Stop-Process -Force
+Start-Sleep -Milliseconds 600
+$exe='D:\Project\Suwayomi\src\SuwayomiClient\bin\Debug\net11.0\SuwayomiClient.exe'
+Get-ChildItem 'D:\Project\Suwayomi\src\SuwayomiClient\bin\Debug\net11.0\data\img' -ErrorAction SilentlyContinue | Remove-Item -Force -Recurse
+$env:SUW_AT='1'
+Remove-Item "$env:TEMP\suwayomi-anchor.log" -ErrorAction SilentlyContinue
+$p=Start-Process $exe -ArgumentList '--page=resume' -PassThru
+Start-Sleep -Seconds 11
+Add-Type -Namespace W -Name U -MemberDefinition @'
+[DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h,IntPtr a,int x,int y,int cx,int cy,uint f);
+[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+[DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+[DllImport("user32.dll")] public static extern bool AttachThreadInput(uint a, uint b, bool attach);
+[DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr h);
+[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
+[DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y);
+[DllImport("user32.dll")] public static extern void mouse_event(uint f, int dx, int dy, int d, IntPtr e);
+'@
+$hwnd=$p.MainWindowHandle
+[W.U]::SetWindowPos($hwnd,[IntPtr]::Zero,0,0,1200,1000,0x0040)|Out-Null
+$fg=[W.U]::GetWindowThreadProcessId([W.U]::GetForegroundWindow(),[ref]$null)
+$my=[W.U]::GetCurrentThreadId()
+[W.U]::AttachThreadInput($my,$fg,$true)|Out-Null
+[W.U]::ShowWindow($hwnd,5)|Out-Null
+[W.U]::BringWindowToTop($hwnd)|Out-Null
+[W.U]::SetForegroundWindow($hwnd)|Out-Null
+[W.U]::AttachThreadInput($my,$fg,$false)|Out-Null
+Start-Sleep -Milliseconds 800
+[W.U]::SetCursorPos(600,600)|Out-Null
+Start-Sleep -Milliseconds 200
+for($i=0;$i -lt 18;$i++){ [W.U]::mouse_event(0x0800,0,0,-120,[IntPtr]::Zero); Start-Sleep -Milliseconds 900 }
+Start-Sleep -Seconds 3
+$all=Get-Content "$env:TEMP\suwayomi-anchor.log"
+($all | ForEach-Object { ($_ -split ' ')[1] } | Group-Object | ForEach-Object { "$($_.Name)=$($_.Count)" }) -join "  "
+$all | Select-String -Pattern ' correct ' | Select-Object -Last 20
+Get-Process SuwayomiClient -ErrorAction SilentlyContinue | Stop-Process -Force

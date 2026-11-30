@@ -1,0 +1,211 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="using:Suwayomi.Client.Controls"
+             xmlns:vm="using:Suwayomi.Client.ViewModels"
+             xmlns:models="using:Suwayomi.Client.Models"
+             xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             xmlns:lucide="https://github.com/AIDotNet/TKCode.Arc/lucide"
+             x:Class="Suwayomi.Client.Views.ExtensionsView"
+             x:DataType="vm:ExtensionsViewModel"
+             x:CompileBindings="False">
+
+  <UserControl.Styles>
+    <!-- 列表行的容器：只保留 ContentPresenter，去掉 ListBoxItem 自带的选择高亮 -->
+    <Style Selector="ListBox.extlist ListBoxItem">
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Margin" Value="0" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="CornerRadius" Value="{arc:ArcDesignTokenResource RadiusControl}" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <ContentPresenter Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}" />
+        </ControlTemplate>
+      </Setter>
+    </Style>
+  </UserControl.Styles>
+
+  <Grid RowDefinitions="Auto,Auto,*" Margin="40,32,40,26" RowSpacing="14">
+
+    <!-- ============ 标题与批量操作 ============ -->
+    <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
+      <StackPanel Grid.Column="0" Spacing="6">
+        <SelectableTextBlock Text="图源扩展"
+                             FontSize="{arc:ArcDesignTokenResource Type2XL}"
+                             FontWeight="Bold"
+                             Foreground="{arc:ArcDesignTokenResource Foreground}" />
+        <TextBlock Text="{Binding Summary}"
+                   FontSize="{arc:ArcDesignTokenResource TypeSM}"
+                   Foreground="{arc:ArcDesignTokenResource TextSecondary}" />
+      </StackPanel>
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+        <arc:Button Variant="Secondary"
+                    Command="{Binding UpdateAllCommand}"
+                    IsEnabled="{Binding IsNotActionRunning}"
+                    Size="Small">
+          <StackPanel Orientation="Horizontal" Spacing="7">
+            <lucide:LucideIcon Kind="Download" Size="15"
+                               Foreground="{arc:ArcDesignTokenResource TextSecondary}" />
+            <TextBlock Text="{Binding UpdateAllLabel}" VerticalAlignment="Center" />
+          </StackPanel>
+          <arc:Tooltip.Tip>一次更新所有待更新的扩展</arc:Tooltip.Tip>
+        </arc:Button>
+        <arc:Button Variant="Secondary"
+                    Command="{Binding RefreshRepoCommand}"
+                    IsEnabled="{Binding IsNotActionRunning}"
+                    Size="Small">
+          <StackPanel Orientation="Horizontal" Spacing="7">
+            <lucide:LucideIcon Kind="Server" Size="15"
+                               Foreground="{arc:ArcDesignTokenResource TextSecondary}" />
+            <TextBlock Text="刷新仓库" VerticalAlignment="Center" />
+          </StackPanel>
+          <arc:Tooltip.Tip>向服务端拉取最新的扩展仓库索引</arc:Tooltip.Tip>
+        </arc:Button>
+        <arc:Button Variant="Ghost"
+                    Command="{Binding RefreshCommand}"
+                    IsEnabled="{Binding !IsBusy}"
+                    Size="Small">
+          <StackPanel Orientation="Horizontal" Spacing="7">
+            <lucide:LucideIcon Kind="RefreshCw" Size="15" Classes.spin="{Binding IsRefreshing}"
+                               Foreground="{arc:ArcDesignTokenResource TextSecondary}" />
+            <TextBlock Text="刷新" VerticalAlignment="Center" />
+          </StackPanel>
+        </arc:Button>
+      </StackPanel>
+    </Grid>
+
+    <!-- ============ 状态区 ============ -->
+    <StackPanel Grid.Row="1" Spacing="10">
+      <!-- 头部提示改成磨砂玻璃：Alert 自带实色底，把这层极光挡成一块不透明色板 -->
+      <arc:GlassCard>
+        <StackPanel Orientation="Horizontal" Spacing="10">
+          <lucide:LucideIcon Kind="Info" Size="17" VerticalAlignment="Top" Margin="0,2,0,0"
+                             Foreground="{arc:ArcDesignTokenResource Accent}" />
+          <StackPanel Spacing="3">
+            <TextBlock Text="扩展直接下发到 Suwayomi 服务端" FontSize="13" FontWeight="SemiBold"
+                       Foreground="{arc:ArcDesignTokenResource Foreground}" />
+            <TextBlock Text="安装 / 更新 / 卸载都会即时生效，列表状态随后自动同步。"
+                       FontSize="{arc:ArcDesignTokenResource TypeSM}" TextWrapping="Wrap"
+                       Foreground="{arc:ArcDesignTokenResource TextSecondary}" />
+          </StackPanel>
+        </StackPanel>
+      </arc:GlassCard>
+
+      <StackPanel Orientation="Horizontal" Spacing="11" IsVisible="{Binding IsBusy}">
+        <arc:MorphLoader Size="20" Variant="Dots" Theme="{x:Null}"
+                         Foreground="{arc:ArcDesignTokenResource Accent}"
+                         VerticalAlignment="Center" />
+        <TextBlock Text="正在读取扩展列表…"
+                   FontSize="{arc:ArcDesignTokenResource TypeSM}"
+                   Foreground="{arc:ArcDesignTokenResource TextMuted}"
+                   VerticalAlignment="Center" />
+      </StackPanel>
+
+    </StackPanel>
+
+    <!-- ============ 扩展列表：服务器可能报告 1600+ 个扩展，必须虚拟化 ============ -->
+    <ListBox Grid.Row="2" x:Name="ExtensionList" Classes="extlist" ItemsSource="{Binding Items}"
+             SelectionMode="Single" SelectedIndex="-1"
+             Background="Transparent" BorderThickness="0" Padding="0"
+             IsVisible="{Binding !IsEmpty}">
+      <ListBox.ItemsPanel>
+        <ItemsPanelTemplate>
+          <VirtualizingStackPanel />
+        </ItemsPanelTemplate>
+      </ListBox.ItemsPanel>
+      <ListBox.ItemTemplate>
+        <DataTemplate x:DataType="models:ExtensionInfo">
+          <!-- 磨砂玻璃卡片：与设置页一致，鼠标移入时光泽跟着指针走，而不是整行换色 -->
+          <!-- 左右各留 16 DIP：列表边界会裁掉超出的投影，不留白就只有底部一条直边阴影，与圆角卡片对不上 -->
+          <arc:GlassCard Margin="16,0,16,12" Padding="0" AttachedToVisualTree="OnRowAttached">
+            <Grid Margin="14,12" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="12">
+
+              <!-- 扩展图标：有图用图，没图用首字母 -->
+              <Border Grid.Column="0"
+                      Width="{arc:ArcDesignTokenResource MediaSizeSM}"
+                      Height="{arc:ArcDesignTokenResource MediaSizeSM}"
+                      CornerRadius="{arc:ArcDesignTokenResource RadiusControl}"
+                      ClipToBounds="True"
+                      VerticalAlignment="Center">
+                <Panel>
+                  <TextBlock Text="{Binding Initials}" FontSize="16" FontWeight="Bold"
+                             Foreground="{arc:ArcDesignTokenResource Accent}"
+                             HorizontalAlignment="Center" VerticalAlignment="Center"
+                             IsVisible="{Binding !HasIcon}" />
+                  <Image Source="{Binding Icon}" Stretch="UniformToFill" IsVisible="{Binding HasIcon}" />
+                </Panel>
+              </Border>
+
+              <!-- 名称、包名与实时徽标 -->
+              <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <TextBlock Text="{Binding Name}" FontSize="13.5"
+                             FontWeight="{arc:ArcDesignTokenResource WeightMedium}"
+                             Foreground="{arc:ArcDesignTokenResource Foreground}" />
+                  <arc:Badge Content="已安装" Tone="Success" Size="Small"
+                             IsVisible="{Binding Installed}" />
+                  <arc:Badge Content="可更新" Tone="Warning" Size="Small"
+                             IsVisible="{Binding Updatable}" />
+                </StackPanel>
+                <TextBlock Text="{Binding PkgName}"
+                           FontSize="{arc:ArcDesignTokenResource TypeXS}"
+                           Foreground="{arc:ArcDesignTokenResource TextMuted}"
+                           TextTrimming="CharacterEllipsis" />
+                <TextBlock Text="{Binding Error}"
+                           FontSize="{arc:ArcDesignTokenResource TypeXS}"
+                           Foreground="{arc:ArcDesignTokenResource Danger}"
+                           TextWrapping="Wrap"
+                           IsVisible="{Binding HasError}" />
+              </StackPanel>
+
+              <!-- 语言与版本 -->
+              <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <arc:Badge Content="{Binding Lang}" Tone="Neutral" Size="Small" />
+                <TextBlock Text="{Binding VersionText}" MinWidth="46"
+                           FontSize="{arc:ArcDesignTokenResource TypeXS}"
+                           Foreground="{arc:ArcDesignTokenResource TextMuted}"
+                           VerticalAlignment="Center" />
+              </StackPanel>
+
+              <!-- 行内操作 -->
+              <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="7"
+                          VerticalAlignment="Center" MinWidth="150" HorizontalAlignment="Right">
+                <arc:Button Content="安装" Variant="Primary" Size="Small"
+                            Command="{Binding $parent[ListBox].DataContext.InstallCommand}"
+                            CommandParameter="{Binding}"
+                            IsVisible="{Binding CanInstall}" />
+                <arc:Button Content="更新" Variant="Secondary" Size="Small"
+                            Command="{Binding $parent[ListBox].DataContext.UpdateCommand}"
+                            CommandParameter="{Binding}"
+                            IsVisible="{Binding CanUpdate}" />
+                <arc:Button Content="卸载" Variant="Danger" Size="Small"
+                            Command="{Binding $parent[ListBox].DataContext.UninstallCommand}"
+                            CommandParameter="{Binding}"
+                            IsVisible="{Binding CanUninstall}" />
+                <arc:MorphLoader Size="16" Variant="Ring"
+                                 Foreground="{arc:ArcDesignTokenResource Accent}"
+                                 VerticalAlignment="Center"
+                                 IsVisible="{Binding IsBusy}" />
+              </StackPanel>
+            </Grid>
+          </arc:GlassCard>
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ListBox>
+
+    <!-- 返回顶部：浮在扩展列表右下角 -->
+    <arc:BackToTop Grid.Row="2" Target="{Binding #ExtensionList}"
+                              HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                              Margin="0,0,8,4" />
+
+    <!-- ============ 空态 ============ -->
+    <arc:EmptyState Grid.Row="2"
+                    Title="服务端还没有安装图源扩展"
+                    Description="点右上角「刷新仓库」让服务端拉取索引，再回到这里安装。"
+                    IsVisible="{Binding IsEmpty}">
+      <arc:EmptyState.Icon>
+        <lucide:LucideIcon Kind="Puzzle" Size="28" />
+      </arc:EmptyState.Icon>
+    </arc:EmptyState>
+  </Grid>
+</UserControl>

@@ -1,0 +1,29 @@
+# Build output
+[Bb]in/
+[Oo]bj/
+.vs/
+.build.log
+TestResults/
+*.user
+*.suo
+
+# Local package / toolchain caches (restored by nuget.config / dotnet)
+.packages/
+.dotnet/
+.tools/
+.ref/
+
+# Local agent workspace and diagnostics
+.dsh/
+.dsh-meow/
+.dsh-write-probe.txt
+.tmpdiag/
+
+# Large local artifacts: screenshots, sync jigs, packaged tools
+shots/
+jig/
+tools/AetherTools/
+
+# OS noise
+Thumbs.db
+desktop.ini

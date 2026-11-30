@@ -1,0 +1,250 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Suwayomi.Client.ViewModels"
+             xmlns:models="using:Suwayomi.Client.Models"
+             xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             xmlns:lucide="https://github.com/AIDotNet/TKCode.Arc/lucide"
+             x:Class="Suwayomi.Client.Views.MangaDetailView"
+             x:DataType="vm:MangaDetailViewModel"
+             x:CompileBindings="False">
+
+  <UserControl.Styles>
+    <!-- 已读过的章节淡化显示 -->
+    <Style Selector="arc|Button.chsq.read">
+      <Setter Property="Opacity" Value="0.45" />
+    </Style>
+    <Style Selector="Border.chrow.read">
+      <Setter Property="Opacity" Value="0.55" />
+    </Style>
+  </UserControl.Styles>
+
+  <!-- 第 0 行（信息区）固定不动；只有第 1 行的章节列表滚动。 -->
+  <Grid RowDefinitions="Auto,*" Background="{DynamicResource PageBaseBrush}">
+
+    <!-- 铺在最底层的模糊主图背景，淡出融入页面底色 -->
+    <Border Grid.RowSpan="2" IsHitTestVisible="False" ClipToBounds="True" Height="560"
+            VerticalAlignment="Top">
+      <Grid>
+        <Image Source="{Binding Manga.Cover}" Stretch="UniformToFill" Opacity="0.32"
+               RenderTransform="scale(1.15)">
+          <Image.Effect>
+            <!-- 这张图铺满整个详情页顶部的 560px 高、还被放大到 1.15 倍；
+                 56px 半径的高斯模糊在淡入时每帧都要重算，是切页掉帧的主要来源之一，
+                 收小到 28 视觉上仍然是一团柔和的底色，开销却降下来了。 -->
+            <BlurEffect Radius="28" />
+          </Image.Effect>
+        </Image>
+        <Border Background="{DynamicResource CoverVeilBrush}" />
+      </Grid>
+    </Border>
+
+    <!-- ============ 固定头部：返回 + 封面 + 元信息 + 操作 ============ -->
+    <StackPanel Grid.Row="0" Margin="40,18,40,0" Spacing="18">
+
+      <StackPanel Orientation="Horizontal" Spacing="10">
+        <arc:Button Variant="Ghost" Size="Small"
+                    Command="{Binding $parent[Window].DataContext.GoBackCommand}">
+          <StackPanel Orientation="Horizontal" Spacing="7">
+            <lucide:LucideIcon Kind="ArrowLeft" Size="15" />
+            <TextBlock Text="返回书架" VerticalAlignment="Center" />
+          </StackPanel>
+        </arc:Button>
+        <!-- 图源名称可点击：用系统浏览器打开该作品在图源网站上的页面。 -->
+        <arc:Button Variant="Secondary" Size="Small" Height="24" MinHeight="0" Padding="10,0"
+                    VerticalAlignment="Center"
+                    Command="{Binding OpenSourcePageCommand}"
+                    IsEnabled="{Binding HasSourceUrl}"
+                    AutomationProperties.Name="打开图源页面"
+                    ToolTip.Tip="在图源网站打开这部作品">
+          <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <lucide:LucideIcon Kind="Server" Size="12" VerticalAlignment="Center" />
+            <TextBlock Text="{Binding SourceLabel}" FontSize="11.5" VerticalAlignment="Center" />
+          </StackPanel>
+        </arc:Button>
+      </StackPanel>
+
+      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="28">
+        <Border Grid.Column="0" Width="150" Height="212" CornerRadius="{arc:ArcDesignTokenResource RadiusPanel}" ClipToBounds="True"
+                BoxShadow="0 22 52 0 #8C000000">
+          <Image Source="{Binding Manga.Cover}" Stretch="UniformToFill" />
+        </Border>
+
+        <StackPanel Grid.Column="1" Spacing="12" VerticalAlignment="Center">
+          <StackPanel Spacing="7">
+            <SelectableTextBlock Text="{Binding Manga.Title}" Classes="h1" FontWeight="Bold"
+                       HorizontalAlignment="Left" TextWrapping="Wrap" MaxWidth="760" />
+            <StackPanel Orientation="Horizontal" Spacing="9">
+              <TextBlock Text="{Binding Manga.AuthorLine}" Classes="caption"
+                         Foreground="{arc:ArcDesignTokenResource TextMuted}" VerticalAlignment="Center" />
+              <arc:Badge Tone="Info" Size="Small" Content="{Binding StatusText}"
+                         IsVisible="{Binding HasStatus}" VerticalAlignment="Center" />
+              <arc:Badge Tone="Neutral" Size="Small" Content="{Binding ChapterCountLabel}"
+                         VerticalAlignment="Center" />
+            </StackPanel>
+          </StackPanel>
+
+          <ItemsControl ItemsSource="{Binding Manga.Genre}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <WrapPanel Orientation="Horizontal" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="x:String">
+                <arc:Badge Tone="Neutral" Size="Small" Margin="0,0,7,0" Content="{Binding}" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+
+          <TextBlock Text="{Binding Manga.Description}" Classes="caption" MaxWidth="780"
+                     HorizontalAlignment="Left" TextWrapping="Wrap" LineHeight="20" MaxLines="2"
+                     TextTrimming="CharacterEllipsis"
+                     Foreground="{arc:ArcDesignTokenResource TextMuted}" />
+
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <arc:Button Variant="Primary" Command="{Binding ContinueReadingCommand}">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <lucide:LucideIcon Kind="BookOpen" Size="15" />
+                <TextBlock Text="开始阅读" VerticalAlignment="Center" FontWeight="SemiBold" />
+              </StackPanel>
+            </arc:Button>
+            <arc:Button Variant="Secondary" Command="{Binding ToggleLibraryCommand}">
+              <StackPanel Orientation="Horizontal" Spacing="7">
+                <lucide:LucideIcon Kind="Heart" Size="15" />
+                <TextBlock Text="收藏" VerticalAlignment="Center" />
+              </StackPanel>
+            </arc:Button>
+            <arc:Button Variant="Ghost" Command="{Binding RefreshChaptersCommand}">
+              <StackPanel Orientation="Horizontal" Spacing="7">
+                <lucide:LucideIcon Kind="RefreshCw" Size="14" Classes.spin="{Binding IsBusy}" />
+                <TextBlock Text="刷新章节" VerticalAlignment="Center" />
+              </StackPanel>
+            </arc:Button>
+          </StackPanel>
+        </StackPanel>
+      </Grid>
+    </StackPanel>
+
+    <!-- ============ 滚动区域：章节表头 + 列表 ============ -->
+    <Grid Grid.Row="1" RowDefinitions="Auto,*" Margin="40,16,40,0">
+      <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,10">
+        <StackPanel Grid.Column="0" Spacing="2">
+          <SelectableTextBlock Text="章节" Classes="h2" />
+          <TextBlock Text="{Binding ProgressLabel}" Classes="micro"
+                     Foreground="{arc:ArcDesignTokenResource TextMuted}" />
+        </StackPanel>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+          <arc:Button Variant="Ghost" Size="Small" Command="{Binding ToggleChapterViewModeCommand}"
+                      arc:Tooltip.Tip="切换方块 / 列表">
+            <Panel Width="16" Height="16">
+              <lucide:LucideIcon Kind="List" Size="16" IsVisible="{Binding IsChapterGridMode}" />
+              <lucide:LucideIcon Kind="LayoutGrid" Size="16" IsVisible="{Binding IsChapterListMode}" />
+            </Panel>
+          </arc:Button>
+          <arc:Progress Value="{Binding Progress}" Maximum="100" Width="140" IsValueVisible="False"
+                        VerticalAlignment="Center" />
+          <TextBlock Text="{Binding Progress, StringFormat={}{0:F0}%}" Classes="micro"
+                     Foreground="{arc:ArcDesignTokenResource TextMuted}" VerticalAlignment="Center" />
+        </StackPanel>
+      </Grid>
+
+      <arc:ScrollArea x:Name="ChapterScroll" Grid.Row="1" HorizontalScrollBarVisibility="Disabled"
+                    OverlayScrollbarMode="Always">
+        <StackPanel Spacing="6" Margin="0,0,6,26" HorizontalAlignment="Stretch">
+
+          <StackPanel Orientation="Horizontal" Spacing="11" HorizontalAlignment="Center"
+                      Margin="0,26,0,10" IsVisible="{Binding !IsLoaded}">
+            <arc:MorphLoader Size="20" Variant="Ring" Theme="{x:Null}"
+                             Foreground="{arc:ArcDesignTokenResource Accent}"
+                             VerticalAlignment="Center" />
+            <TextBlock Text="正在载入章节…" Classes="caption" VerticalAlignment="Center"
+                       Foreground="{arc:ArcDesignTokenResource TextMuted}" />
+          </StackPanel>
+
+          <arc:EmptyState IsVisible="{Binding HasNoChapters}"
+                          Title="该图源暂无章节"
+                          Description="换一个图源搜索，或点右上角刷新章节重试"
+                          HorizontalAlignment="Center" Margin="0,30,0,10">
+            <arc:EmptyState.Icon>
+              <lucide:LucideIcon Kind="List" Size="26" />
+            </arc:EmptyState.Icon>
+          </arc:EmptyState>
+
+          <ItemsControl ItemsSource="{Binding Chapters}" IsVisible="{Binding IsChapterGridMode}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <WrapPanel Orientation="Horizontal" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="models:Chapter">
+                <arc:Button Variant="Secondary" Size="Small" Classes="chsq" Classes.read="{Binding HasProgress}"
+                            Width="46" Height="40" Padding="0" Margin="3"
+                            HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                            Command="{Binding $parent[UserControl].DataContext.OpenChapterCommand}"
+                            CommandParameter="{Binding}"
+                            arc:Tooltip.Tip="{Binding FullTitleHint}">
+                  <TextBlock Text="{Binding ShortNumber}" FontSize="11.5" FontWeight="SemiBold"
+                             MaxWidth="36" TextTrimming="CharacterEllipsis"
+                             HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </arc:Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+
+          <ItemsControl ItemsSource="{Binding Chapters}" IsVisible="{Binding IsChapterListMode}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="models:Chapter">
+                <arc:Button Variant="Text" Padding="0" Margin="0,0,0,6"
+                            HorizontalAlignment="Stretch"
+                            HorizontalContentAlignment="Stretch"
+                            Command="{Binding $parent[UserControl].DataContext.OpenChapterCommand}"
+                            CommandParameter="{Binding}">
+                  <!-- Arc 的 Button 模板不拉伸内容，行宽会退化成文字自然宽度；
+                       显式跟随按钮宽度，列表模式才能撑满整行。 -->
+                  <Border Classes="chrow" Classes.read="{Binding HasProgress}"
+                          CornerRadius="{arc:ArcDesignTokenResource RadiusControl}"
+                          Height="58"
+                          HorizontalAlignment="Stretch"
+                          Width="{Binding $parent[Button].Bounds.Width}"
+                          Padding="14,10" BorderThickness="1"
+                          Background="{arc:ArcDesignTokenResource SurfaceMuted}"
+                          BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}">
+                    <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="13">
+                      <arc:Badge Grid.Column="0" Tone="Neutral" Size="Small" Content="{Binding NumberLabel}"
+                                 VerticalAlignment="Center" IsVisible="{Binding ShowNumberBadge}" />
+
+                      <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                        <TextBlock Text="{Binding TitleLabel}" FontSize="13.5" FontWeight="Medium"
+                                   TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{Binding SubtitleLabel}" Classes="micro" IsVisible="{Binding HasSubtitle}"
+                                   Foreground="{arc:ArcDesignTokenResource TextMuted}"
+                                   TextTrimming="CharacterEllipsis" />
+                      </StackPanel>
+
+                      <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="2"
+                                  HorizontalAlignment="Right">
+                        <TextBlock Text="{Binding DateLabel}" Classes="micro"
+                                   Foreground="{arc:ArcDesignTokenResource TextMuted}"
+                                   HorizontalAlignment="Right" />
+                        <TextBlock Text="{Binding ProgressLabel}" Classes="micro"
+                                   Foreground="{arc:ArcDesignTokenResource Accent}"
+                                   HorizontalAlignment="Right" IsVisible="{Binding HasProgress}" />
+                      </StackPanel>
+
+                      <lucide:LucideIcon Grid.Column="3" Kind="ChevronRight" Size="14"
+                                         VerticalAlignment="Center" />
+                    </Grid>
+                  </Border>
+                </arc:Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+
+          <arc:Alert Tone="Danger" IsOpen="{Binding HasError}" Title="章节加载失败"
+                     Content="{Binding Error}" Margin="0,10,0,0" />
+        </StackPanel>
+      </arc:ScrollArea>
+    </Grid>
+  </Grid>
+</UserControl>

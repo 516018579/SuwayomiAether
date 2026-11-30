@@ -1,0 +1,231 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Suwayomi.Client.ViewModels"
+             xmlns:controls="using:Suwayomi.Client.Controls"
+             xmlns:models="using:Suwayomi.Client.Models"
+             xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             xmlns:lucide="https://github.com/AIDotNet/TKCode.Arc/lucide"
+             x:Class="Suwayomi.Client.Views.BrowseView"
+             x:DataType="vm:BrowseViewModel"
+             x:CompileBindings="False">
+
+  <Grid RowDefinitions="Auto,Auto,Auto,*">
+
+    <!-- 头部 -->
+    <StackPanel Grid.Row="0" Spacing="6" Margin="40,32,40,16">
+      <SelectableTextBlock Text="发现" Classes="display" />
+      <TextBlock Text="不选图源时会并发搜索全部图源，找到的作品可直接打开"
+                 Classes="caption" Foreground="{arc:ArcDesignTokenResource TextMuted}" />
+    </StackPanel>
+
+    <!-- 搜索栏 -->
+    <!-- 磨砂玻璃搜索栏：背景由 MainWindow 根节点的 GlassBackdrop(#Aurora) 提供 -->
+    <arc:GlassCard Grid.Row="1" Padding="16,14" Margin="40,0,40,0">
+      <Grid ColumnDefinitions="240,*,Auto" ColumnSpacing="12">
+
+        <!-- 图源选择器：Arc 的 Combobox 自带输入过滤（谓词由视图层注入，走拼音首字母匹配），
+             1600+ 个图源也能靠打字定位。 -->
+        <arc:Combobox Grid.Column="0" x:Name="SourceBox"
+                      FontSize="12.5"
+                      Placeholder="选择图源"
+                      EmptyText="没有匹配的图源"
+                      MaxDropDownHeight="330"
+                      ItemsSource="{Binding Sources}"
+                      SelectedItem="{Binding SelectedSource, Mode=TwoWay}"
+                      IsOpen="{Binding IsSourceOpen, Mode=TwoWay}" />
+
+        <Panel Grid.Column="1">
+          <arc:SearchField x:Name="QueryBox" Text="{Binding Query, Mode=TwoWay}"
+                           IsLabelVisible="False" FontSize="12.5"
+                           Placeholder="输入标题或题材，留空则看各图源热门…"
+                           GotFocus="OnQueryFocus">
+            <arc:SearchField.KeyBindings>
+              <KeyBinding Gesture="Enter" Command="{Binding SearchCommand}" />
+              <KeyBinding Gesture="Escape" Command="{Binding HideRecentCommand}" />
+            </arc:SearchField.KeyBindings>
+          </arc:SearchField>
+
+          <!-- 历史关键词：做成下拉框，下方页面就不会被顶动 -->
+          <Popup x:Name="RecentPopup"
+                 IsOpen="{Binding IsRecentOpen, Mode=TwoWay}"
+                 PlacementTarget="{Binding #QueryBox}" Placement="BottomEdgeAlignedLeft"
+                 VerticalOffset="-14" IsLightDismissEnabled="False"
+                 HorizontalOffset="-18">
+            <!-- 用不透明的卡片底色：半透明表面会透出身后的极光/阴影，
+                 在弹层左上角留下一块异色 -->
+            <!-- 四周留 18px 给投影：弹层窗口按内容尺寸裁剪，没有这圈留白阴影会被切掉。
+                 投影必须画在外层 Border 上：Border 开启 ClipToBounds 会把自身的 BoxShadow 一起裁掉 -->
+            <!-- Padding 而不是 Margin：Popup 按内容尺寸开窗，Margin 不参与布局，
+                 卡片会贴在弹层窗口左上角，左侧与顶部的投影仍被窗口裁掉 -->
+            <Border Padding="18" Background="Transparent">
+              <Border Width="{Binding #QueryBox.Bounds.Width}"
+                      CornerRadius="{arc:ArcDesignTokenResource RadiusPanel}"
+                      BoxShadow="0 12 28 0 #59000000">
+              <Border Background="{DynamicResource BgElev1Brush}"
+                      BorderThickness="1" BorderBrush="{DynamicResource GlassBorderSoftBrush}"
+                      CornerRadius="{arc:ArcDesignTokenResource RadiusPanel}"
+                      ClipToBounds="True"
+                      Padding="8" MinWidth="280">
+              <StackPanel>
+                <Grid ColumnDefinitions="*,Auto" Margin="4,2,4,6">
+                  <TextBlock Text="最近搜索" FontSize="{arc:ArcDesignTokenResource TypeSM}"
+                             VerticalAlignment="Center"
+                             Foreground="{arc:ArcDesignTokenResource TextMuted}" />
+                  <arc:Button Grid.Column="1" Variant="Text" Size="Small" Content="清空"
+                              Command="{Binding ClearRecentCommand}" />
+                </Grid>
+
+                <ItemsControl ItemsSource="{Binding RecentSearches}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <arc:Button Variant="Text" Size="Small" HorizontalAlignment="Stretch"
+                                  HorizontalContentAlignment="Left" Margin="0,2"
+                                  Padding="10,8" MinHeight="0"
+                                  Command="{Binding $parent[UserControl].DataContext.UseRecentCommand}"
+                                  CommandParameter="{Binding}">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                          <lucide:LucideIcon Kind="Clock" Size="15" VerticalAlignment="Center" />
+                          <TextBlock Text="{Binding}" FontSize="13.5"
+                                     VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                      </arc:Button>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+              </Border>
+              </Border>
+            </Border>
+          </Popup>
+        </Panel>
+
+        <arc:Button Grid.Column="2" Variant="Primary" Command="{Binding SearchCommand}"
+                    IsEnabled="{Binding !IsBusy}">
+          <StackPanel Orientation="Horizontal" Spacing="7">
+            <lucide:LucideIcon Kind="Search" Size="16" VerticalAlignment="Center" />
+            <TextBlock Text="搜索" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+          </StackPanel>
+        </arc:Button>
+      </Grid>
+    </arc:GlassCard>
+
+    <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8" Margin="40,14,40,0">
+      <lucide:LucideIcon Kind="Info" Size="14" VerticalAlignment="Center"
+                         Foreground="{arc:ArcDesignTokenResource TextMuted}" />
+      <TextBlock Text="{Binding Hint}" FontSize="{arc:ArcDesignTokenResource TypeSM}"
+                 VerticalAlignment="Center"
+                 Foreground="{arc:ArcDesignTokenResource TextMuted}" />
+    </StackPanel>
+
+    <!-- 结果区：上方头部固定不动，只有这块面板滚动 -->
+    <arc:ScrollArea Grid.Row="3" x:Name="BrowseScroll" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Margin="40,20,40,56" Spacing="26">
+
+        <!-- 加载中 -->
+        <StackPanel Orientation="Horizontal" Spacing="11" IsVisible="{Binding IsSearching}">
+          <arc:MorphLoader Size="20" Variant="Dots" Theme="{x:Null}"
+                           Foreground="{arc:ArcDesignTokenResource Accent}"
+                           VerticalAlignment="Center" />
+          <TextBlock Text="正在从图源并发检索，受限图源会自动跳过…" FontSize="12.5" VerticalAlignment="Center"
+                     Foreground="{arc:ArcDesignTokenResource TextMuted}" />
+        </StackPanel>
+
+        <!-- 结果：按图源分组，哪个图源先返回就先出现哪一组 -->
+        <ItemsControl ItemsSource="{Binding Groups}" IsVisible="{Binding HasResults}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:BrowseSourceGroup">
+              <StackPanel Spacing="14" Margin="0,0,0,12">
+                <!-- 分组标题：点一下折叠／展开，折叠后仍保留图源名与结果数 -->
+                <arc:Button Variant="Text" Size="Small" Padding="6,4" MinHeight="0"
+                            HorizontalAlignment="Left" HorizontalContentAlignment="Left"
+                            Command="{Binding ToggleExpandedCommand}"
+                            ToolTip.Tip="折叠／展开这个图源的结果">
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <lucide:LucideIcon Kind="ChevronDown" Size="16" VerticalAlignment="Center"
+                                       IsVisible="{Binding IsExpanded}" />
+                    <lucide:LucideIcon Kind="ChevronRight" Size="16" VerticalAlignment="Center"
+                                       IsVisible="{Binding !IsExpanded}" />
+                    <TextBlock Text="{Binding DisplayName}" FontSize="14" FontWeight="SemiBold"
+                               VerticalAlignment="Center" MaxLines="1" TextTrimming="CharacterEllipsis" />
+                    <arc:Badge Tone="Neutral" Size="Small" Content="{Binding CountLabel}"
+                               VerticalAlignment="Center" />
+                    <arc:Badge Tone="Info" Size="Small" Content="{Binding Lang}"
+                               IsVisible="{Binding ShowLang}" VerticalAlignment="Center" />
+                  </StackPanel>
+                </arc:Button>
+
+                <ItemsControl ItemsSource="{Binding Items}" IsVisible="{Binding IsExpanded}">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                      <WrapPanel Orientation="Horizontal" />
+                    </ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="models:Manga">
+              <!-- 与书架卡片同一套外观：圆角封面 + 阴影 + 悬停上浮，
+                   外壳是原生 Button，样式来自 Styles.axaml 的 Button.card。 -->
+              <Button Classes="card" Width="164" Margin="0,0,22,26" VerticalAlignment="Top"
+                      Command="{Binding $parent[UserControl].DataContext.OpenCommand}"
+                      CommandParameter="{Binding}">
+                <StackPanel Spacing="10">
+                  <Border Height="246" CornerRadius="13" ClipToBounds="True"
+                          BoxShadow="0 12 28 0 #66000000">
+                    <Grid>
+                      <Border Background="{DynamicResource BgElev2Brush}" />
+                      <Image Source="{Binding Cover}" Stretch="UniformToFill" />
+                      <Border VerticalAlignment="Bottom" Height="86" IsHitTestVisible="False">
+                        <Border.Background>
+                          <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+                            <GradientStop Color="#00000000" Offset="0" />
+                            <GradientStop Color="#B3000000" Offset="1" />
+                          </LinearGradientBrush>
+                        </Border.Background>
+                      </Border>
+
+                      <Border IsVisible="{Binding HasUnread}" CornerRadius="9"
+                              Background="#B37C6BFF" Padding="7,3"
+                              HorizontalAlignment="Right" VerticalAlignment="Top" Margin="10">
+                        <TextBlock Text="{Binding UnreadBadge}" FontSize="11" FontWeight="SemiBold"
+                                   Foreground="#FFFFFFFF" VerticalAlignment="Center" />
+                      </Border>
+                    </Grid>
+                  </Border>
+
+                  <StackPanel Spacing="3" HorizontalAlignment="Stretch">
+                    <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold"
+                               MaxLines="1" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding SubLine}" FontSize="11.5" MaxLines="1"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+                </StackPanel>
+              </Button>
+            </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <!-- 空状态 -->
+        <arc:EmptyState IsVisible="{Binding ShowEmpty}"
+                        Title="还没有搜索结果"
+                        Description="直接输入关键词并搜索，会在全部图源中并发查找"
+                        HorizontalAlignment="Center" Margin="0,40,0,0">
+          <arc:EmptyState.Icon>
+            <lucide:LucideIcon Kind="Compass" Size="28" />
+          </arc:EmptyState.Icon>
+        </arc:EmptyState>
+
+        <arc:Alert Tone="Danger" IsOpen="{Binding HasError}" Title="搜索没有完成"
+                   Content="{Binding Error}" />
+      </StackPanel>
+    </arc:ScrollArea>
+
+    <!-- 返回顶部：只覆盖结果区，头部保持固定 -->
+    <arc:BackToTop Grid.Row="3" Target="{Binding #BrowseScroll}"
+                              HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                              Margin="0,0,36,28" />
+  </Grid>
+</UserControl>

@@ -1,0 +1,774 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Suwayomi.Client.ViewModels"
+             xmlns:controls="using:Suwayomi.Client.Controls"
+             xmlns:models="using:Suwayomi.Client.Models"
+             xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             xmlns:lucide="https://github.com/AIDotNet/TKCode.Arc/lucide"
+             x:Class="Suwayomi.Client.Views.ReaderView"
+             x:DataType="vm:ReaderViewModel"
+             x:CompileBindings="False"
+             Focusable="True">
+
+  <UserControl.Styles>
+    <!-- 阅读器自定义按钮：外观改由 Arc Button 承载，这里只覆盖尺寸、圆角与配色。 -->
+    <!-- AI 翻译按钮：强调色底由全局 arc|Button:primary 样式统一给出，这里只放开紧凑尺寸 -->
+    <Style Selector="arc|Button.aibtn">
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="MinWidth" Value="0" />
+    </Style>
+    <Style Selector="arc|Button.aibtn:disabled">
+      <Setter Property="Opacity" Value="0.5" />
+    </Style>
+    <Style Selector="arc|Button.retry">
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="Height" Value="32" />
+      <Setter Property="Padding" Value="14,0" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Background" Value="{DynamicResource ReaderPillBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="{DynamicResource GlassBorderSoftBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+
+    <!-- 每页右上角的重试按钮：取图失败时常驻，正常页只在鼠标移进该页时才淡入，
+         免得安静阅读时画面上多出一排按钮。 -->
+    <Style Selector="arc|Button.pageretry">
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="Width" Value="34" />
+      <Setter Property="Height" Value="34" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="CornerRadius" Value="999" />
+      <Setter Property="Opacity" Value="0" />
+      <Setter Property="Background" Value="#73000000" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="#40FFFFFF" />
+      <!-- 按钮压在插画上，前景固定用白色：页面本身可能是白底也可能是深色，
+           跟随主题取色会在白底页面里变成一团看不清的灰字。 -->
+      <Setter Property="Foreground" Value="#F2FFFFFF" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <DoubleTransition Property="Opacity" Duration="0:0:0.16" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Border.pagewrap:pointerover arc|Button.pageretry">
+      <Setter Property="Opacity" Value="0.9" />
+    </Style>
+    <Style Selector="arc|Button.pageretry:pointerover">
+      <Setter Property="Opacity" Value="1" />
+    </Style>
+    <Style Selector="arc|Button.pageretry.show">
+      <Setter Property="Opacity" Value="0.9" />
+    </Style>
+
+    <!-- 阅读模式分段控件：外观跟随当前主题（深色玻璃 / 浅色玻璃） -->
+    <Style Selector="arc|SegmentedControl.modesw">
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Height" Value="34" />
+      <Setter Property="FontSize" Value="11.5" />
+      <Setter Property="Background" Value="{DynamicResource ReaderPillBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="{DynamicResource GlassBorderSoftBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+    </Style>
+
+    <Style Selector="arc|Button.rbtn">
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="Height" Value="34" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Padding" Value="12,0" />
+      <Setter Property="Background" Value="{DynamicResource ReaderPillBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="{DynamicResource GlassBorderSoftBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+    </Style>
+    <Style Selector="arc|Button.rbtn:pointerover">
+      <Setter Property="Background" Value="{DynamicResource ReaderPillHoverBrush}" />
+    </Style>
+    <Style Selector="arc|Button.rbtn.active">
+      <Setter Property="Background" Value="{DynamicResource AccentSoftStrongBrush}" />
+      <Setter Property="BorderBrush" Value="#667C6BFF" />
+    </Style>
+    <Style Selector="arc|Button.rbtn.small">
+      <Setter Property="Height" Value="30" />
+      <Setter Property="Padding" Value="11,0" />
+      <Setter Property="CornerRadius" Value="9" />
+    </Style>
+
+    <Style Selector="arc|Button.chapterpick">
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Left" />
+      <Setter Property="Height" Value="42" />
+      <Setter Property="CornerRadius" Value="9" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="8,0" />
+    </Style>
+    <Style Selector="arc|Button.chapterpick:pointerover">
+      <Setter Property="Background" Value="{DynamicResource ReaderPillBrush}" />
+    </Style>
+    <Style Selector="arc|Button.chapterpick.read">
+      <Setter Property="Opacity" Value="0.45" />
+    </Style>
+    <Style Selector="arc|Button.chapterpick.current">
+      <Setter Property="Opacity" Value="1" />
+    </Style>
+
+    <Style Selector="arc|Button.chaptersquare">
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="Width" Value="44" />
+      <Setter Property="Height" Value="40" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="CornerRadius" Value="9" />
+      <Setter Property="Background" Value="{DynamicResource ReaderPillBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ReaderPillBorderBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="arc|Button.chaptersquare:pointerover">
+      <Setter Property="Background" Value="{DynamicResource ReaderPillHoverBrush}" />
+    </Style>
+    <Style Selector="arc|Button.chaptersquare.read">
+      <Setter Property="Opacity" Value="0.45" />
+      <Setter Property="Foreground" Value="{DynamicResource TextTertiaryBrush}" />
+    </Style>
+    <Style Selector="arc|Button.chaptersquare.current">
+      <Setter Property="Opacity" Value="1" />
+      <Setter Property="Background" Value="{DynamicResource AccentSoftStrongBrush}" />
+      <Setter Property="BorderBrush" Value="#667C6BFF" />
+      <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <!-- 页码胶囊里的数字默认从页格左侧 10 DIP 起排、按内容宽度向右延伸，
+         个位数与三位数的视觉中心因此左右漂移。浮组页格的模板不给对齐入口，
+         这里直接把页格模板换成居中的单行文本（只用于页码，动作条页格不受影响）。 -->
+    <Style Selector="arc|FloatingButtonGroupItem.pagecount">
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Background="Transparent">
+            <TextBlock Text="{Binding Label, RelativeSource={RelativeSource TemplatedParent}}"
+                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                       TextAlignment="Center" FontSize="11" FontWeight="SemiBold"
+                       Foreground="{DynamicResource TextPrimaryBrush}" />
+          </Border>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="arc|FloatingButtonGroupItem.pagecount.total">
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Background="Transparent">
+            <TextBlock Text="{Binding Label, RelativeSource={RelativeSource TemplatedParent}}"
+                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                       TextAlignment="Center" FontSize="11"
+                       Foreground="{DynamicResource TextTertiaryBrush}" />
+          </Border>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+
+    <!-- 折叠工具区：展开时从右往左淡入并轻微放大，收起时反过来。
+         可见性由 IsToolbarAreaVisible 控制，它比 IsToolbarExpanded 晚 220ms 撤销，
+         这样收起过渡才播得出来。 -->
+    <Style Selector="StackPanel.toolarea">
+      <Setter Property="Opacity" Value="0" />
+      <Setter Property="RenderTransform" Value="scale(0.92)" />
+      <Setter Property="RenderTransformOrigin" Value="100%,50%" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <DoubleTransition Property="Opacity" Duration="0:0:0.2" Easing="CubicEaseOut" />
+          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.2" Easing="CubicEaseOut" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="StackPanel.toolarea.open">
+      <Setter Property="Opacity" Value="1" />
+      <Setter Property="RenderTransform" Value="scale(1)" />
+    </Style>
+
+    <!-- 章节浮层：遮罩淡入淡出，浮层从点击处放大、收起时缩回去，高度变化也跟着过渡 -->
+    <Style Selector="Border.pickerveil">
+      <Setter Property="Opacity" Value="0" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <DoubleTransition Property="Opacity" Duration="0:0:0.18" Easing="CubicEaseOut" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Border.pickerveil.open">
+      <Setter Property="Opacity" Value="1" />
+    </Style>
+    <Style Selector="Border.pickersheet">
+      <Setter Property="Opacity" Value="0" />
+      <Setter Property="RenderTransform" Value="scale(0.86)" />
+      <Setter Property="RenderTransformOrigin" Value="100%,100%" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <DoubleTransition Property="Opacity" Duration="0:0:0.2" Easing="CubicEaseOut" />
+          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.22" Easing="CubicEaseOut" />
+          <DoubleTransition Property="Height" Duration="0:0:0.24" Easing="CubicEaseOut" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Border.pickersheet.open">
+      <Setter Property="Opacity" Value="1" />
+      <Setter Property="RenderTransform" Value="scale(1)" />
+    </Style>
+  </UserControl.Styles>
+
+  <Grid x:Name="Root" RowDefinitions="*" Background="{DynamicResource BgDeepBrush}">
+
+    <!-- ============================================ 条漫：纵向条带 -->
+    <arc:ScrollArea x:Name="WebtoonScroll" IsVisible="{Binding IsNativeStrip}"
+                    Orientation="Vertical" HorizontalScrollBarVisibility="Disabled"
+                    OverlayScrollbarMode="Auto"
+                    ScrollChanged="WebtoonScroll_ScrollChanged" Background="{DynamicResource ReaderStageBrush}">
+      <ItemsControl x:Name="WebtoonItems" ItemsSource="{Binding Strip}">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate>
+            <StackPanel Orientation="Vertical" />
+          </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:StripPage">
+            <StackPanel>
+              <Border IsVisible="{Binding IsChapterStart}" Margin="0,30,0,24"
+                      HorizontalAlignment="Center" CornerRadius="999"
+                      Background="{DynamicResource ReaderChipBrush}" BorderBrush="{DynamicResource ReaderChipBorderBrush}" BorderThickness="1"
+                      Padding="18,8">
+                <TextBlock Text="{Binding ChapterHeading}" FontSize="12.5"
+                           Foreground="{DynamicResource TextSecondaryBrush}" />
+              </Border>
+              <controls:PageSurface Aspect="{Binding Aspect}" HorizontalAlignment="Center"
+                                    MaxWidth="920">
+                <Border Classes="pagewrap" Background="{DynamicResource ReaderPageFillBrush}" ClipToBounds="True">
+                  <Panel>
+                    <Border IsVisible="{Binding IsLoadingImage}" Background="{DynamicResource ReaderSkeletonBrush}">
+                      <Border Background="{DynamicResource ReaderSkeletonInnerBrush}" CornerRadius="10" Margin="26" />
+                    </Border>
+                    <Image Source="{Binding Image}" Stretch="Fill" Loaded="OnStripImageLoaded" />
+                    <arc:Button Classes="icon pageretry" Classes.show="{Binding LoadFailed}" Variant="Ghost"
+                                HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,10,10,0"
+                                Command="{Binding RetryImageCommand}"
+                                arc:Tooltip.Tip="重新加载这一页">
+                      <lucide:LucideIcon Kind="RefreshCw" Size="15" Classes.spin="{Binding IsRetrying}" />
+                    </arc:Button>
+                  </Panel>
+                </Border>
+                <controls:TranslationOverlay Translation="{Binding Translation}"
+                                            Page="{Binding}"
+                                            MenuRequested="OnOverlayMenuRequested"
+                                            ShowOriginal="{Binding $parent[ItemsControl].DataContext.ShowOriginal}"
+                                            BubbleOpacity="{Binding $parent[ItemsControl].DataContext.Ai.BubbleOpacity}"
+                                            FontScale="{Binding $parent[ItemsControl].DataContext.Ai.FontScale}"
+                                            IsVisible="{Binding $parent[ItemsControl].DataContext.ShowOverlay}" />
+              </controls:PageSurface>
+            </StackPanel>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </arc:ScrollArea>
+
+    <!-- ============================================ 条漫：内嵌网页实现
+         工具栏按钮在「原生控件」与「网页」之间切换；两者只显示一个，
+         页码、进度、轨道都由上方 SetWebPageIndex 统一。 -->
+    <!-- 内嵌网页是一块独立的原生表面，它压在所有 Avalonia 内容之上，而且整块矩形都吃掉鼠标：
+         只要压在它下面，工具栏、页码浮标、刻度条既看不见也点不到。所以网页必须在布局上让开它们。
+         让开之后窗口边缘会空出几条边：下面这层边框用同一个舞台色把这些边涂满，
+         网页自己也用同一个底色，看上去就是一块铺满整窗的阅读面，没有接缝。
+         左右各留 64 是为了让右下角的浮动按钮组（宽 40 + 右边距 22）整块落在网页外面，
+         同时让页列居中于窗口而不是居中于被裁窄的阅读区。
+        上边距必须等于 TopChrome 的高度（62），否则工具栏下面会露出一条舞台色。 -->
+    <Border IsVisible="{Binding IsWebStrip}" Background="{DynamicResource ReaderStageBrush}" />
+    <Panel x:Name="WebStripHost" IsVisible="{Binding IsWebStripVisible}" Margin="64,62,64,22" />
+
+    <!-- 浮层打开时 WebView2 只能被收起来（它是独立原生表面，压不住）。
+         打开前先抓一张当前画面垫在这里，看上去就是网页被压暗，而不是整块消失。 -->
+    <Image x:Name="WebStill" Margin="64,62,64,22" Stretch="Fill" IsVisible="{Binding IsChapterPickerOpen}"
+           IsHitTestVisible="False" />
+    <Border Margin="64,62,64,22" Background="#4D000000" IsVisible="{Binding IsChapterPickerOpen}"
+            IsHitTestVisible="False" />
+
+    <controls:PageSurface Aspect="{Binding PageAspect}" Margin="56,42,56,50"
+                          IsVisible="{Binding IsSingle}"
+                          HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
+      <Border Classes="pagewrap" CornerRadius="3" ClipToBounds="True" Background="{DynamicResource ReaderPageFillBrush}"
+              BoxShadow="0 24 70 0 #33000000">
+        <Panel>
+          <Border IsVisible="{Binding CurrentPage.IsLoadingImage}" Background="{DynamicResource ReaderSkeletonBrush}">
+            <Border Background="{DynamicResource ReaderSkeletonInnerBrush}" CornerRadius="10" Margin="26" />
+          </Border>
+          <Image Source="{Binding CurrentPage.Image}" Stretch="Fill" />
+          <arc:Button Classes="icon pageretry" Classes.show="{Binding CurrentPage.LoadFailed}" Variant="Ghost"
+                      HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,10,10,0"
+                      Command="{Binding CurrentPage.RetryImageCommand}"
+                      arc:Tooltip.Tip="重新加载这一页">
+            <lucide:LucideIcon Kind="RefreshCw" Size="15" Classes.spin="{Binding CurrentPage.IsRetrying}" />
+          </arc:Button>
+        </Panel>
+      </Border>
+      <controls:TranslationOverlay Translation="{Binding CurrentTranslation}"
+                                  Page="{Binding CurrentPage}"
+                                  MenuRequested="OnOverlayMenuRequested"
+                                  ShowOriginal="{Binding ShowOriginal}"
+                                  BubbleOpacity="{Binding Ai.BubbleOpacity}"
+                                  FontScale="{Binding Ai.FontScale}"
+                                  IsVisible="{Binding ShowOverlay}" />
+    </controls:PageSurface>
+
+    <!-- ============================================ 跨页：左右并排两页 -->
+    <Grid IsVisible="{Binding IsSpread}" ColumnDefinitions="*,12,*" Margin="48,42,48,50">
+      <controls:PageSurface Grid.Column="0" Aspect="{Binding PageAspect}"
+                            HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
+        <Border Classes="pagewrap" CornerRadius="3" ClipToBounds="True" Background="{DynamicResource ReaderPageFillBrush}"
+                BoxShadow="0 20 60 0 #33000000">
+          <Panel>
+            <Border IsVisible="{Binding CurrentPage.IsLoadingImage}" Background="{DynamicResource ReaderSkeletonBrush}">
+              <Border Background="{DynamicResource ReaderSkeletonInnerBrush}" CornerRadius="10" Margin="26" />
+            </Border>
+            <Image Source="{Binding CurrentPage.Image}" Stretch="Fill" />
+          </Panel>
+        </Border>
+        <controls:TranslationOverlay Translation="{Binding CurrentTranslation}"
+                                    Page="{Binding CurrentPage}"
+                                    MenuRequested="OnOverlayMenuRequested"
+                                    ShowOriginal="{Binding ShowOriginal}"
+                                    BubbleOpacity="{Binding Ai.BubbleOpacity}"
+                                    FontScale="{Binding Ai.FontScale}"
+                                    IsVisible="{Binding ShowOverlay}" />
+      </controls:PageSurface>
+
+      <controls:PageSurface Grid.Column="2" Aspect="{Binding SpreadRight.Aspect}"
+                            HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                            IsVisible="{Binding SpreadRight, Converter={x:Static ObjectConverters.IsNotNull}}">
+        <Border Classes="pagewrap" CornerRadius="3" ClipToBounds="True" Background="{DynamicResource ReaderPageFillBrush}"
+                BoxShadow="0 20 60 0 #33000000">
+          <Panel>
+            <Border IsVisible="{Binding SpreadRight.IsLoadingImage}" Background="{DynamicResource ReaderSkeletonBrush}">
+              <Border Background="{DynamicResource ReaderSkeletonInnerBrush}" CornerRadius="10" Margin="26" />
+            </Border>
+            <Image Source="{Binding SpreadRight.Image}" Stretch="Fill" />
+            <arc:Button Classes="icon pageretry" Classes.show="{Binding SpreadRight.LoadFailed}" Variant="Ghost"
+                        HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,10,10,0"
+                        Command="{Binding SpreadRight.RetryImageCommand}"
+                        arc:Tooltip.Tip="重新加载这一页">
+              <lucide:LucideIcon Kind="RefreshCw" Size="15" Classes.spin="{Binding SpreadRight.IsRetrying}" />
+            </arc:Button>
+          </Panel>
+        </Border>
+        <controls:TranslationOverlay Translation="{Binding SpreadRight.Translation}"
+                                    Page="{Binding SpreadRight}"
+                                    MenuRequested="OnOverlayMenuRequested"
+                                    ShowOriginal="{Binding ShowOriginal}"
+                                    BubbleOpacity="{Binding Ai.BubbleOpacity}"
+                                    FontScale="{Binding Ai.FontScale}"
+                                    IsVisible="{Binding ShowOverlay}" />
+      </controls:PageSurface>
+    </Grid>
+
+    <!-- ===================================================== 顶部工具栏 -->
+    <Border x:Name="TopChrome" ZIndex="30" VerticalAlignment="Top" Height="62" IsHitTestVisible="True" Background="{DynamicResource ReaderChromeTopBrush}">
+      <Border.Transitions>
+        <Transitions>
+          <DoubleTransition Property="Opacity" Duration="0:0:0.24" Easing="CubicEaseOut" />
+        </Transitions>
+      </Border.Transitions>
+      <Grid ColumnDefinitions="Auto,*,Auto" Margin="20,0,20,0" VerticalAlignment="Center">
+        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+          <arc:Button Classes="icon" Variant="Ghost" Size="Small" Width="34" Height="34" Padding="0"
+                      HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                      Command="{Binding CloseCommand}" ToolTip.Tip="退出阅读">
+            <lucide:LucideIcon Kind="ArrowLeft" Size="15" />
+          </arc:Button>
+          <StackPanel VerticalAlignment="Center" Spacing="1">
+            <SelectableTextBlock Text="{Binding Manga.Title}" FontSize="13.5" FontWeight="SemiBold"
+                       TextTrimming="CharacterEllipsis" MaxWidth="360" />
+            <StackPanel Orientation="Horizontal" Spacing="7">
+              <SelectableTextBlock Text="{Binding ChapterTitle}" Classes="micro"
+                         Foreground="{DynamicResource TextSecondaryBrush}" />
+              <TextBlock Text="·" Classes="micro" Foreground="{DynamicResource TextTertiaryBrush}" />
+              <TextBlock Text="{Binding ChapterLabel}" Classes="micro"
+                         Foreground="{DynamicResource TextTertiaryBrush}" />
+            </StackPanel>
+          </StackPanel>
+        </StackPanel>
+
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+
+          <!-- 折叠区：阅读模式、原文开关、翻译层、清除翻译；展开时向左铺开，右侧按钮不动 -->
+          <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center"
+                      Height="34" Classes="toolarea" Classes.open="{Binding IsToolbarExpanded}"
+                      IsVisible="{Binding IsToolbarAreaVisible}">
+
+            <!-- 阅读模式 -->
+            <arc:SegmentedControl Classes="modesw" VerticalAlignment="Center"
+                                  ToolTip.Tip="阅读模式：条漫 / 单页 / 双页"
+                                  SelectedValue="{Binding ModeKey, Mode=TwoWay}">
+              <arc:SegmentedOption Value="Webtoon" Label="条漫" />
+              <arc:SegmentedOption Value="Single" Label="单页" />
+              <arc:SegmentedOption Value="Double" Label="双页" />
+            </arc:SegmentedControl>
+
+            <!-- 条漫图片列表的实现方式：原生控件 / 内嵌网页 -->
+            <arc:Button Classes="rbtn" Variant="Ghost" Command="{Binding ToggleWebtoonRendererCommand}"
+                        IsEnabled="{Binding IsWebtoon}"
+                        AutomationProperties.Name="渲染方式"
+                        ToolTip.Tip="切换条漫图片列表的实现方式：原生控件／内嵌网页（只在条漫模式生效）">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <lucide:LucideIcon Kind="Globe" Size="14" />
+                <TextBlock Text="{Binding WebtoonRendererLabel}" FontSize="11.5" VerticalAlignment="Center" />
+              </StackPanel>
+            </arc:Button>
+
+            <!-- 原文语言：auto = 交给 OCR 与翻译模型自己判断；其余三项明确告诉模型这页原文是什么语言 -->
+            <arc:SegmentedControl Classes="modesw" VerticalAlignment="Center"
+                                  ToolTip.Tip="原文语言（auto = 自动判断；此时先用设置页指定的 OCR 模型）"
+                                  SelectedValue="{Binding SourceLanguage, Mode=TwoWay}">
+              <arc:SegmentedOption Value="auto" Label="auto" />
+              <arc:SegmentedOption Value="日语" Label="日" />
+              <arc:SegmentedOption Value="韩语" Label="韩" />
+              <arc:SegmentedOption Value="英语" Label="英" />
+            </arc:SegmentedControl>
+
+            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="0,0,4,0"
+                        ToolTip.Tip="在译文与原文之间切换">
+              <TextBlock Text="原文" FontSize="11.5" VerticalAlignment="Center"
+                         Foreground="{DynamicResource TextSecondaryBrush}" />
+              <arc:Switch IsChecked="{Binding ShowOriginal, Mode=TwoWay}" Height="34" MinHeight="0"
+                          VerticalAlignment="Center" />
+            </StackPanel>
+            <!-- 只留图标：文案挪进 ToolTip，工具栏才够窄。 -->
+            <arc:Button Classes="rbtn" Variant="Ghost" Command="{Binding ToggleOverlayCommand}"
+                        AutomationProperties.Name="翻译层" ToolTip.Tip="显示／隐藏翻译层">
+              <lucide:LucideIcon Kind="Eye" Size="14" />
+            </arc:Button>
+            <arc:Button Classes="rbtn" Variant="Ghost" Command="{Binding ClearChapterTranslationsCommand}"
+                        AutomationProperties.Name="清除翻译"
+                        ToolTip.Tip="清除本章已保存的翻译，下次翻译重新请求模型">
+              <lucide:LucideIcon Kind="Eraser" Size="14" />
+            </arc:Button>
+            <!-- 截图翻译：点一下立刻拍下当前画面并进入框选，拖出矩形后只翻译框里的文字。
+                 按钮本身不带状态：每次点都是新的一轮截图。 -->
+            <arc:Button Classes="rbtn" Variant="Ghost"
+                        Click="OnShotCaptureClick"
+                        AutomationProperties.Name="截图翻译"
+                        ToolTip.Tip="框选画面里的一块，只识别并翻译那一块">
+              <lucide:LucideIcon Kind="ScanText" Size="14" />
+            </arc:Button>
+          </StackPanel>
+
+          <!-- 工具栏开关：图标在左右箭头之间翻转；固定在「AI 翻译」左边，展开时只向左铺开 -->
+          <arc:Button Classes="rbtn" Variant="Ghost" Width="34" Padding="0"
+                      Command="{Binding ToggleToolbarCommand}"
+                      AutomationProperties.Name="工具"
+                      ToolTip.Tip="展开／收起阅读模式、翻译层等工具">
+            <arc:IconMorph Kind="Chevron" ChevronPointing="Right" ChevronTurn="180"
+                           IconSize="16" IsActive="{Binding !IsToolbarExpanded}" />
+          </arc:Button>
+
+          <arc:Button Classes="aibtn" Variant="Primary" Size="Small" Height="34" Padding="15,0"
+                      Command="{Binding TranslateChapterCommand}"
+                      IsEnabled="{Binding !IsTranslating}" ToolTip.Tip="翻译整话（逐页识别并翻译）">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <lucide:LucideIcon Kind="Sparkles" Size="14" Foreground="White" />
+              <TextBlock Text="AI 翻译" FontSize="11.5" FontWeight="SemiBold"
+                         VerticalAlignment="Center" Foreground="White" />
+            </StackPanel>
+          </arc:Button>
+
+          <Border Width="1" Height="20" Margin="4,0" Background="{DynamicResource HairlineBrush}" />
+
+          <arc:WindowCaptionButtons VerticalAlignment="Center" Margin="0,0,2,0" />
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <!-- ===================================================== 翻译状态
+         网页渲染时这条提示由网页自己画在底部：内嵌网页是独立原生表面，
+         宿主这边的浮层压不到它上面，留着也只会被整块盖住。 -->
+    <Panel IsVisible="{Binding IsNativeStrip}">
+      <Border VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,96"
+              CornerRadius="12" Background="{DynamicResource ReaderNoticeBrush}" BorderThickness="1"
+              BorderBrush="{DynamicResource GlassBorderSoftBrush}" Padding="14,9"
+              IsVisible="{Binding ShowNotice}">
+        <StackPanel Orientation="Horizontal" Spacing="9">
+          <arc:MorphLoader Size="14" VerticalAlignment="Center"
+                           Foreground="{DynamicResource Accent3Brush}"
+                           IsVisible="{Binding IsTranslating}" />
+          <lucide:LucideIcon Kind="Wand2" Size="13" Foreground="{DynamicResource Accent3Brush}"
+                             VerticalAlignment="Center" IsVisible="{Binding HasTranslation}" />
+          <TextBlock Text="{Binding NoticeText}" Classes="micro" MaxWidth="520"
+                     TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}"
+                     VerticalAlignment="Center" />
+          <!-- 翻译进行中才出现的终止按钮：中断整话翻译，已翻好的页保留。 -->
+          <arc:Button Classes="icon" Variant="Ghost" Width="22" Height="22" MinWidth="0" MinHeight="0"
+                      Margin="2,0,0,0" VerticalAlignment="Center"
+                      Command="{Binding CancelTranslationCommand}"
+                      IsVisible="{Binding IsTranslating}"
+                      AutomationProperties.Name="停止翻译"
+                      ToolTip.Tip="停止翻译">
+            <lucide:LucideIcon Kind="CircleStop" Size="13"
+                               Foreground="{DynamicResource TextSecondaryBrush}" />
+          </arc:Button>
+        </StackPanel>
+      </Border>
+    </Panel>
+
+    <!-- ===================================================== 章节导航（常驻，右下角浮动按钮组） -->
+    <StackPanel x:Name="ChapterNav" VerticalAlignment="Bottom" HorizontalAlignment="Right"
+                Margin="0,0,22,44" Spacing="8">
+   
+       <arc:FloatingButtonGroup Label="页码" Orientation="Vertical" Variant="Floating" Width="40"
+                                   Size="Small" IsIconOnly="True" HorizontalAlignment="Center">
+            <arc:FloatingButtonGroupItem Classes="pagecount"
+                                         Label="{Binding PageCurrentText}" HorizontalAlignment="Center" HorizontalContentAlignment="Center"/>
+            <arc:FloatingButtonGroupSeparator />
+            <arc:FloatingButtonGroupItem Classes="pagecount total"
+                                         Label="{Binding PageTotalText}" HorizontalAlignment="Center" HorizontalContentAlignment="Center"
+                                         IsEnabled="False" />
+      </arc:FloatingButtonGroup>
+
+
+      <!-- 动作条：竖排在页面右下角，仿画布工具栏 -->
+      <arc:FloatingButtonGroup Label="章节导航" Orientation="Vertical" Variant="Floating"
+                               Size="Small" IsIconOnly="True" HorizontalAlignment="Right">
+        <arc:FloatingButtonGroupItem Label="选择章节" Shortcut="L"
+                                     Icon="{x:Static arc:ArcIcons.List}"
+                                     Command="{Binding ToggleChapterPickerCommand}" />
+        <arc:FloatingButtonGroupSeparator />
+        <arc:FloatingButtonGroupItem Label="上一话" Shortcut="["
+                                     Icon="{x:Static arc:ArcIcons.ChevronLeft}"
+                                     Command="{Binding PreviousChapterCommand}"
+                                     IsEnabled="{Binding CanGoPrevChapter}" />
+        <arc:FloatingButtonGroupItem Label="下一话" Shortcut="]"
+                                     Icon="{x:Static arc:ArcIcons.ChevronRight}"
+                                     Command="{Binding NextChapterCommand}"
+                                     IsEnabled="{Binding CanGoNextChapter}" />
+      </arc:FloatingButtonGroup>
+    </StackPanel>
+
+    <!-- ============================================ 截图翻译
+         定格图只在「框选那一秒」存在：拍下来的整屏 PNG 只用来裁出框选那一块交给 OCR，
+         裁完就不显示了。译文遮罩不再钉在屏幕上，而是按内容坐标跟着条带一起滚。
+         网页渲染时内嵌 WebView2 是独立原生表面，Avalonia 的框选层与遮罩压不到它上面，
+         那条路径的框选与气泡都由网页自己画（见 IsShotOverlayVisible）。 -->
+
+    <!-- 结果遮罩：每框一次就多一块，块坐标在矩形内归一化，所以直接复用页面遮罩控件。
+         这些遮罩像普通翻译遮罩一样常驻，只有右键「删除这块遮罩」或「关闭截图翻译」才消失。 -->
+    <ItemsControl x:Name="ShotOverlayHost" ZIndex="26" ItemsSource="{Binding ShotOverlays}"
+                  IsVisible="{Binding IsShotOverlayVisible}"
+                  PointerPressed="OnShotOverlaysPressed">
+      <ItemsControl.ItemsPanel>
+        <ItemsPanelTemplate>
+          <Canvas />
+        </ItemsPanelTemplate>
+      </ItemsControl.ItemsPanel>
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="vm:ShotOverlay">
+          <!-- 落点靠边距挪到框选位置；块坐标在这块矩形内部归一化。
+               背景设成透明，右键落在矩形里的空白处也能命中这一块（删除时才知道删哪块）。 -->
+          <Panel Width="{Binding Width}" Height="{Binding Height}" Margin="{Binding Offset}"
+                 Background="Transparent">
+            <controls:TranslationOverlay IsVisible="{Binding HasTranslation}"
+                                         Merged="True"
+                                         Translation="{Binding Translation}"
+                                         Page="{Binding}"
+                                         MenuRequested="OnOverlayMenuRequested"
+                                         ShowOriginal="{Binding $parent[ItemsControl].DataContext.ShowOriginal}"
+                                         BubbleOpacity="{Binding $parent[ItemsControl].DataContext.Ai.BubbleOpacity}"
+                                         FontScale="{Binding $parent[ItemsControl].DataContext.Ai.FontScale}" />
+
+            <!-- 识别/翻译中的忙碌框：与译文遮罩共用同一矩形几何 -->
+            <Border IsVisible="{Binding IsBusy}" IsHitTestVisible="False"
+                    CornerRadius="6" Background="#B3000000"
+                    BorderBrush="{DynamicResource GlassBorderSoftBrush}" BorderThickness="1">
+              <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10">
+                <arc:MorphLoader Size="26" Foreground="White" HorizontalAlignment="Center" />
+                <TextBlock Text="正在识别文字…" FontSize="12" Foreground="White" HorizontalAlignment="Center" />
+              </StackPanel>
+            </Border>
+          </Panel>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+
+    <!-- 结果态不再有任何提示条：遮罩自己就是结果，右键落在遮罩上才出菜单。 -->
+
+    <!-- 框选层：盖住整个阅读区（含工具栏），层级高于顶栏 30、低于章节浮层 60。
+         背景要用透明而非暗色：暗色只是其中的蒙版，这样指针事件仍然落在这一层上。 -->
+    <Panel x:Name="ShotSelectLayer" ZIndex="40" IsVisible="{Binding IsShotSelectLayerVisible}"
+           Background="Transparent" Cursor="Cross"
+           PointerPressed="OnShotSelectPressed"
+           PointerMoved="OnShotSelectMoved"
+           PointerReleased="OnShotSelectReleased">
+      <Border Background="#66000000" IsHitTestVisible="False" />
+      <Canvas x:Name="ShotSelectCanvas" ClipToBounds="True" IsHitTestVisible="False">
+        <Border x:Name="ShotSelectRect" IsVisible="False"
+                BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1.5"
+                CornerRadius="3" Background="#1AFFFFFF" />
+      </Canvas>
+      <Border VerticalAlignment="Top" HorizontalAlignment="Center" Margin="0,84,0,0"
+              CornerRadius="999" Background="{DynamicResource ReaderChipBrush}"
+              BorderBrush="{DynamicResource ReaderChipBorderBrush}" BorderThickness="1"
+              Padding="14,7" IsHitTestVisible="False">
+        <TextBlock Text="拖动框选要翻译的区域 · Esc 取消" FontSize="12"
+                   Foreground="{DynamicResource TextSecondaryBrush}" />
+      </Border>
+    </Panel>
+
+    <!-- 页面轨道：常驻可见，跳页时不必先悬停唤出 -->
+<!-- 跳页遮罩：在轨道跳转落定到目标页期间遮住条带。它的层级在顶栏和轨道之下，
+         因此加载态永远不会盖住工具栏。 -->
+    <Border ZIndex="20" IsVisible="{Binding IsJumping}" Background="{DynamicResource ReaderScrimBrush}" IsHitTestVisible="False">
+      <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="14">
+        <arc:MorphLoader Size="30" Foreground="{DynamicResource AccentBrush}" />
+        <TextBlock Text="正在载入页面…" Classes="caption"
+                   Foreground="{DynamicResource TextTertiaryBrush}" />
+      </StackPanel>
+    </Border>
+<!-- 完全没有页面：页码列表请求失败，或图源确实没有页面。
+         没有这段，阅读器就是一个空洞的黑色矩形，无路可退。 -->
+    <Border ZIndex="21" IsVisible="{Binding HasNoPages}" Background="{DynamicResource ReaderScrimBrush}">
+      <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="14" MaxWidth="360">
+        <lucide:LucideIcon Kind="TriangleAlert" Size="26" HorizontalAlignment="Center"
+                           Foreground="{DynamicResource TextTertiaryBrush}" />
+        <TextBlock Text="这一话没有可显示的页面" Classes="caption" HorizontalAlignment="Center"
+                   Foreground="{DynamicResource TextSecondaryBrush}" />
+        <TextBlock Text="{Binding Error}" Classes="micro" TextWrapping="Wrap" TextAlignment="Center"
+                   HorizontalAlignment="Center" IsVisible="{Binding HasError}"
+                   Foreground="{DynamicResource DangerBrush}" />
+        <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center">
+          <arc:Button Classes="retry" Variant="Secondary" Size="Small" Command="{Binding ReloadChapterCommand}">
+            <StackPanel Orientation="Horizontal" Spacing="7">
+              <lucide:LucideIcon Kind="RefreshCw" Size="13" />
+              <TextBlock Text="重试" FontSize="12" VerticalAlignment="Center" />
+            </StackPanel>
+          </arc:Button>
+          <arc:Button Classes="retry" Variant="Secondary" Size="Small" Command="{Binding $parent[Window].DataContext.GoBackCommand}">
+            <TextBlock Text="返回" FontSize="12" VerticalAlignment="Center" />
+          </arc:Button>
+        </StackPanel>
+      </StackPanel>
+    </Border>
+    <!-- 这条栏本身不随悬停变高：它的上边就贴着网页宿主底边（22 DIP），再往上长会被
+         网页子窗口整块盖掉，中间像被切了一段。放大只放大里面的格子。 -->
+    <Border x:Name="TrackBar" ZIndex="25" VerticalAlignment="Bottom" Height="12" Margin="0,0,0,10" IsHitTestVisible="True" Background="{DynamicResource ReaderChromeBottomBrush}">
+      <controls:PageTrack x:Name="Track" Height="6" Margin="24,0" VerticalAlignment="Center"
+                          Pages="{Binding TrackPages}"
+                          CurrentIndex="{Binding TrackIndex}"
+                          Command="{Binding GoToPageCommand}">
+        <controls:PageTrack.Transitions>
+          <Transitions>
+            <DoubleTransition Property="Height" Duration="0:0:0.14" Easing="CubicEaseOut" />
+          </Transitions>
+        </controls:PageTrack.Transitions>
+      </controls:PageTrack>
+    </Border>
+    <!-- ============================================ 章节选择浮层（最顶层） -->
+    <Border ZIndex="60" Classes="pickerveil" Classes.open="{Binding IsChapterPickerOpen}"
+            Background="#4D000000" IsVisible="{Binding IsChapterPickerVisible}"
+            Tapped="OnPickerScrimTapped" />
+    <!-- 章节浮层：外层用拉伸的 Grid 保留底部间距，内层靠底对齐，
+         这样窗口变矮时浮层会收缩而不是把顶部（含关闭按钮）顶到窗口外 -->
+    <Grid ZIndex="61" IsVisible="{Binding IsChapterPickerVisible}" Margin="0,20,22,232">
+      <Border x:Name="ChapterPicker" VerticalAlignment="Bottom" HorizontalAlignment="Right"
+              Width="440" Height="{Binding ChapterPickerHeight}" MaxHeight="600" CornerRadius="16"
+              Background="Transparent" ClipToBounds="True"
+              BorderBrush="{DynamicResource GlassBorderBrush}" BorderThickness="1"
+              Classes="pickersheet" Classes.open="{Binding IsChapterPickerOpen}"
+              BoxShadow="0 24 60 0 #33000000">
+        <Panel>
+        <!-- 磨砂底：半透明的利落底色，底下内容透出来一点，配合被模糊的阅读画面就是毛玻璃效果 -->
+        <Border CornerRadius="15" Background="{DynamicResource ReaderSheetBrush}" Opacity="0.82"
+                IsHitTestVisible="False" />
+      <Grid RowDefinitions="Auto,Auto,*">
+        <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto" Margin="16,13,10,6">
+          <StackPanel Grid.Column="0" Spacing="2">
+            <TextBlock Text="选择章节" FontSize="13.5" FontWeight="SemiBold" />
+            <TextBlock Text="{Binding ChapterPickerSummary}" Classes="micro"
+                       Foreground="{DynamicResource TextTertiaryBrush}" />
+          </StackPanel>
+          <arc:Button Grid.Column="1" Classes="rbtn small" Variant="Ghost" Width="30" Margin="0,0,6,0" Padding="0"
+                  Command="{Binding ToggleChapterViewModeCommand}" ToolTip.Tip="切换方块 / 列表">
+            <Panel Width="13" Height="13">
+              <lucide:LucideIcon Kind="List" Size="18" IsVisible="{Binding IsChapterGridMode}" />
+              <lucide:LucideIcon Kind="LayoutGrid" Size="18" IsVisible="{Binding IsChapterListMode}" />
+            </Panel>
+          </arc:Button>
+          <arc:Button Grid.Column="2" Classes="rbtn small" Variant="Ghost" Width="30" Padding="0"
+                  Command="{Binding CloseChapterPickerCommand}" ToolTip.Tip="关闭（Esc）">
+            <lucide:LucideIcon Kind="X" Size="12" />
+          </arc:Button>
+        </Grid>
+
+        <arc:SearchField x:Name="ChapterSearchBox" Grid.Row="1" Margin="12,0,12,8"
+                         Size="Small" IsLabelVisible="False" Placeholder="搜索章节…"
+                         Text="{Binding ChapterFilterText}" />
+
+        <arc:ScrollArea Grid.Row="2"
+                       Padding="8,0,8,10">
+          <Panel>
+            <!-- 方格视图（默认） -->
+            <ItemsControl x:Name="ChapterPickerGrid" ItemsSource="{Binding ChapterList}"
+                          IsVisible="{Binding IsChapterGridMode}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <WrapPanel Orientation="Horizontal" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="models:Chapter">
+                  <arc:Button Classes="chaptersquare" Variant="Ghost" Classes.current="{Binding IsCurrent}" Classes.read="{Binding HasProgress}" Margin="3"
+                          Command="{Binding #ChapterPickerGrid.DataContext.OpenChapterCommand}"
+                          CommandParameter="{Binding}"
+                          ToolTip.Tip="{Binding FullTitleHint}">
+                    <TextBlock Text="{Binding ShortNumber}" FontSize="11.5" FontWeight="SemiBold"
+                               MaxWidth="36" TextTrimming="CharacterEllipsis"
+                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                  </arc:Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <!-- 列表视图 -->
+            <ItemsControl x:Name="ChapterPickerList" ItemsSource="{Binding ChapterList}"
+                          IsVisible="{Binding IsChapterListMode}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="models:Chapter">
+                  <arc:Button Classes="chapterpick" Variant="Ghost" Classes.read="{Binding HasProgress}"
+                          Classes.current="{Binding IsCurrent}" Margin="0,0,0,2" VerticalContentAlignment="Center"
+                          Command="{Binding #ChapterPickerList.DataContext.OpenChapterCommand}"
+                          CommandParameter="{Binding}">
+                    <Grid ColumnDefinitions="Auto,*,Auto" Height="24" VerticalAlignment="Center">
+                      <arc:Badge Grid.Column="0" Content="{Binding NumberLabel}" Tone="Neutral" Size="Small"
+                                 MinWidth="46" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="1" Margin="9,0,0,0" VerticalAlignment="Center"
+                                 Text="{Binding PickerLine}" FontSize="12" TextTrimming="CharacterEllipsis" />
+                      <arc:Badge Grid.Column="2" Content="当前" Tone="Info" Size="Small"
+                                 VerticalAlignment="Center" IsVisible="{Binding IsCurrent}" />
+                    </Grid>
+                  </arc:Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </Panel>
+        </arc:ScrollArea>
+      </Grid>
+        </Panel>
+      </Border>
+    </Grid>
+  </Grid>
+</UserControl>

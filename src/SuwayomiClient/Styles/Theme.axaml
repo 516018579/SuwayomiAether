@@ -1,0 +1,259 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+  <!-- ============================================================ 主题调色板
+       深色 / 浅色两套值都放在 ThemeDictionaries 里，引用处一律用 DynamicResource，
+       由 Application.RequestedThemeVariant 决定当前取哪一套。 -->
+  <ResourceDictionary.ThemeDictionaries>
+
+    <!-- ===== 深色 ===== -->
+    <ResourceDictionary x:Key="Dark">
+      <SolidColorBrush x:Key="BgBaseBrush" Color="#07080C" />
+      <SolidColorBrush x:Key="BgDeepBrush" Color="#040507" />
+      <SolidColorBrush x:Key="BgElev1Brush" Color="#0E1016" />
+      <SolidColorBrush x:Key="BgElev2Brush" Color="#161922" />
+
+      <SolidColorBrush x:Key="GlassFillBrush" Color="#0BFFFFFF" />
+      <SolidColorBrush x:Key="GlassFillHoverBrush" Color="#14FFFFFF" />
+      <SolidColorBrush x:Key="GlassFillStrongBrush" Color="#12FFFFFF" />
+      <SolidColorBrush x:Key="GlassFillSoftBrush" Color="#0FFFFFFF" />
+      <SolidColorBrush x:Key="GlassBorderBrush" Color="#1AFFFFFF" />
+      <SolidColorBrush x:Key="GlassBorderSoftBrush" Color="#0DFFFFFF" />
+      <SolidColorBrush x:Key="GlassBorderStrongBrush" Color="#33FFFFFF" />
+      <SolidColorBrush x:Key="HairlineBrush" Color="#14FFFFFF" />
+
+      <SolidColorBrush x:Key="NavActiveBrush" Color="#267C6BFF" />
+      <SolidColorBrush x:Key="NavHoverBrush" Color="#0FFFFFFF" />
+      <SolidColorBrush x:Key="NavIconBrush" Color="#0FFFFFFF" />
+      <SolidColorBrush x:Key="NavIconHoverBrush" Color="#1FFFFFFF" />
+      <SolidColorBrush x:Key="NavIconActiveHoverBrush" Color="#33FFFFFF" />
+
+      <SolidColorBrush x:Key="TextPrimaryBrush" Color="#F2F4F8" />
+      <SolidColorBrush x:Key="TextSecondaryBrush" Color="#A7AEC1" />
+      <SolidColorBrush x:Key="TextTertiaryBrush" Color="#6B7488" />
+
+      <SolidColorBrush x:Key="AccentBrush" Color="#7C6BFF" />
+      <SolidColorBrush x:Key="Accent2Brush" Color="#FF6FA5" />
+      <SolidColorBrush x:Key="Accent3Brush" Color="#4ADEC0" />
+      <SolidColorBrush x:Key="WarnBrush" Color="#FFB454" />
+      <SolidColorBrush x:Key="DangerBrush" Color="#FF5F6D" />
+
+      <SolidColorBrush x:Key="AccentSoftBrush" Color="#2E7C6BFF" />
+      <SolidColorBrush x:Key="AccentSoftStrongBrush" Color="#4D7C6BFF" />
+      <SolidColorBrush x:Key="Accent2SoftBrush" Color="#2EFF6FA5" />
+      <SolidColorBrush x:Key="Accent3SoftBrush" Color="#2E4ADEC0" />
+      <SolidColorBrush x:Key="DangerSoftBrush" Color="#2EFF5F6D" />
+
+      <LinearGradientBrush x:Key="AccentGradientBrush" StartPoint="0%,0%" EndPoint="100%,100%">
+        <GradientStop Offset="0" Color="#8B7BFF" />
+        <GradientStop Offset="0.55" Color="#7C6BFF" />
+        <GradientStop Offset="1" Color="#FF6FA5" />
+      </LinearGradientBrush>
+
+      <LinearGradientBrush x:Key="AccentGradientHoverBrush" StartPoint="0%,0%" EndPoint="100%,100%">
+        <GradientStop Offset="0" Color="#9C8DFF" />
+        <GradientStop Offset="0.55" Color="#8B7BFF" />
+        <GradientStop Offset="1" Color="#FF82B4" />
+      </LinearGradientBrush>
+
+      <LinearGradientBrush x:Key="GlassGradientBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+        <GradientStop Offset="0" Color="#16FFFFFF" />
+        <GradientStop Offset="1" Color="#08FFFFFF" />
+      </LinearGradientBrush>
+
+      <!-- 封面底部压暗遮罩：两种主题都保持深色，保证封面上的白字可读 -->
+      <LinearGradientBrush x:Key="ScrimBottomBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+        <GradientStop Offset="0" Color="#00050609" />
+        <GradientStop Offset="0.55" Color="#B3050609" />
+        <GradientStop Offset="1" Color="#F2050609" />
+      </LinearGradientBrush>
+
+      <!-- 详情页主图背景的压暗渐变：浅色主题下换成淡出到页面底色的浅色渐变 -->
+      <LinearGradientBrush x:Key="CoverVeilBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+        <GradientStop Offset="0" Color="#B307080C" />
+        <GradientStop Offset="0.42" Color="#9907080C" />
+        <GradientStop Offset="0.78" Color="#E607080C" />
+        <GradientStop Offset="1" Color="#FF07080C" />
+      </LinearGradientBrush>
+
+      <!-- 窗口外壳层次 -->
+      <SolidColorBrush x:Key="WindowScrimBrush" Color="#FB05060A" />
+      <SolidColorBrush x:Key="SidebarVeilBrush" Color="#59000000" />
+      <SolidColorBrush x:Key="PopupFillBrush" Color="#F2131620" />
+      <SolidColorBrush x:Key="PageBaseBrush" Color="#07080C" />
+      <SolidColorBrush x:Key="CardVeilBrush" Color="#E60A0C12" />
+      <SolidColorBrush x:Key="ScrollThumbBrush" Color="#40FFFFFF" />
+      <SolidColorBrush x:Key="ScrollThumbHoverBrush" Color="#70FFFFFF" />
+      <SolidColorBrush x:Key="GlassSheenBrush" Color="#1FFFFFFF" />
+      <SolidColorBrush x:Key="GlassFieldBrush" Color="#0FFFFFFF" />
+      <SolidColorBrush x:Key="GlassFieldFocusBrush" Color="#16FFFFFF" />
+      <SolidColorBrush x:Key="GlassChipBrush" Color="#12FFFFFF" />
+      <SolidColorBrush x:Key="GlassTrackBrush" Color="#1AFFFFFF" />
+      <!-- 阅读页：深色主题下保持沉浸式暗场 -->
+      <SolidColorBrush x:Key="ReaderStageBrush" Color="#05060A" />
+      <SolidColorBrush x:Key="ReaderPageFillBrush" Color="#0B0D13" />
+      <SolidColorBrush x:Key="ReaderSkeletonBrush" Color="#0D1118" />
+      <SolidColorBrush x:Key="ReaderSkeletonInnerBrush" Color="#151A24" />
+      <SolidColorBrush x:Key="ReaderPillBrush" Color="#14FFFFFF" />
+      <SolidColorBrush x:Key="ReaderPillHoverBrush" Color="#24FFFFFF" />
+      <SolidColorBrush x:Key="ReaderPillBorderBrush" Color="#0FFFFFFF" />
+      <SolidColorBrush x:Key="ReaderChipBrush" Color="#0CFFFFFF" />
+      <SolidColorBrush x:Key="ReaderChipBorderBrush" Color="#1AFFFFFF" />
+      <SolidColorBrush x:Key="ReaderScrimBrush" Color="#FF05060A" />
+      <SolidColorBrush x:Key="ReaderNoticeBrush" Color="#E612141C" />
+      <SolidColorBrush x:Key="ReaderNavBrush" Color="#FF1F1F1F" />
+      <SolidColorBrush x:Key="ReaderSheetBrush" Color="#FF0B0D14" />
+
+      <!-- 阅读页顶栏 / 底部轨道：向页面淡出的竖向渐变 -->
+      <LinearGradientBrush x:Key="ReaderChromeTopBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+        <GradientStop Offset="0" Color="#F207080D" />
+        <GradientStop Offset="0.72" Color="#9907080D" />
+        <GradientStop Offset="1" Color="#0006070B" />
+      </LinearGradientBrush>
+      <LinearGradientBrush x:Key="ReaderChromeBottomBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+        <GradientStop Offset="0" Color="#0006070B" />
+        <GradientStop Offset="1" Color="#7307080D" />
+      </LinearGradientBrush>
+
+      <LinearGradientBrush x:Key="WindowVeilBrush" StartPoint="0%,0%" EndPoint="100%,100%">
+        <GradientStop Offset="0" Color="#59000000" />
+        <GradientStop Offset="0.45" Color="#1A000000" />
+        <GradientStop Offset="1" Color="#73000000" />
+      </LinearGradientBrush>
+    </ResourceDictionary>
+
+    <!-- ===== 浅色 ===== -->
+    <ResourceDictionary x:Key="Light">
+      <SolidColorBrush x:Key="BgBaseBrush" Color="#F6F7FB" />
+      <SolidColorBrush x:Key="BgDeepBrush" Color="#ECEFF6" />
+      <SolidColorBrush x:Key="BgElev1Brush" Color="#FFFFFF" />
+      <SolidColorBrush x:Key="BgElev2Brush" Color="#FFFFFF" />
+
+      <SolidColorBrush x:Key="GlassFillBrush" Color="#B3FFFFFF" />
+      <SolidColorBrush x:Key="GlassFillHoverBrush" Color="#CCFFFFFF" />
+      <SolidColorBrush x:Key="GlassFillStrongBrush" Color="#D9FFFFFF" />
+      <SolidColorBrush x:Key="GlassFillSoftBrush" Color="#66FFFFFF" />
+      <SolidColorBrush x:Key="GlassBorderBrush" Color="#1A000000" />
+      <SolidColorBrush x:Key="GlassBorderSoftBrush" Color="#0D000000" />
+      <SolidColorBrush x:Key="GlassBorderStrongBrush" Color="#33000000" />
+      <SolidColorBrush x:Key="HairlineBrush" Color="#14000000" />
+
+      <SolidColorBrush x:Key="NavActiveBrush" Color="#267C6BFF" />
+      <SolidColorBrush x:Key="NavHoverBrush" Color="#0F000000" />
+      <SolidColorBrush x:Key="NavIconBrush" Color="#0F000000" />
+      <SolidColorBrush x:Key="NavIconHoverBrush" Color="#1A000000" />
+      <SolidColorBrush x:Key="NavIconActiveHoverBrush" Color="#33000000" />
+
+      <SolidColorBrush x:Key="TextPrimaryBrush" Color="#14161C" />
+      <SolidColorBrush x:Key="TextSecondaryBrush" Color="#4A5163" />
+      <SolidColorBrush x:Key="TextTertiaryBrush" Color="#7A8296" />
+
+      <!-- 强调色两种主题一致，品牌观感不变 -->
+      <SolidColorBrush x:Key="AccentBrush" Color="#7C6BFF" />
+      <SolidColorBrush x:Key="Accent2Brush" Color="#FF6FA5" />
+      <SolidColorBrush x:Key="Accent3Brush" Color="#4ADEC0" />
+      <SolidColorBrush x:Key="WarnBrush" Color="#FFB454" />
+      <SolidColorBrush x:Key="DangerBrush" Color="#FF5F6D" />
+
+      <SolidColorBrush x:Key="AccentSoftBrush" Color="#2E7C6BFF" />
+      <SolidColorBrush x:Key="AccentSoftStrongBrush" Color="#4D7C6BFF" />
+      <SolidColorBrush x:Key="Accent2SoftBrush" Color="#2EFF6FA5" />
+      <SolidColorBrush x:Key="Accent3SoftBrush" Color="#2E4ADEC0" />
+      <SolidColorBrush x:Key="DangerSoftBrush" Color="#2EFF5F6D" />
+
+      <LinearGradientBrush x:Key="AccentGradientBrush" StartPoint="0%,0%" EndPoint="100%,100%">
+        <GradientStop Offset="0" Color="#8B7BFF" />
+        <GradientStop Offset="0.55" Color="#7C6BFF" />
+        <GradientStop Offset="1" Color="#FF6FA5" />
+      </LinearGradientBrush>
+
+      <LinearGradientBrush x:Key="AccentGradientHoverBrush" StartPoint="0%,0%" EndPoint="100%,100%">
+        <GradientStop Offset="0" Color="#9C8DFF" />
+        <GradientStop Offset="0.55" Color="#8B7BFF" />
+        <GradientStop Offset="1" Color="#FF82B4" />
+      </LinearGradientBrush>
+
+      <LinearGradientBrush x:Key="GlassGradientBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+        <GradientStop Offset="0" Color="#D9FFFFFF" />
+        <GradientStop Offset="1" Color="#A6FFFFFF" />
+      </LinearGradientBrush>
+
+      <LinearGradientBrush x:Key="ScrimBottomBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+        <GradientStop Offset="0" Color="#00050609" />
+        <GradientStop Offset="0.55" Color="#B3050609" />
+        <GradientStop Offset="1" Color="#F2050609" />
+      </LinearGradientBrush>
+
+      <!-- 详情页主图背景的压暗渐变：浅色主题下换成淡出到页面底色的浅色渐变 -->
+      <LinearGradientBrush x:Key="CoverVeilBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+        <GradientStop Offset="0" Color="#B3F6F7FB" />
+        <GradientStop Offset="0.42" Color="#99F6F7FB" />
+        <GradientStop Offset="0.78" Color="#E6F6F7FB" />
+        <GradientStop Offset="1" Color="#FFF6F7FB" />
+      </LinearGradientBrush>
+
+      <!-- 窗口外壳层次 -->
+      <SolidColorBrush x:Key="WindowScrimBrush" Color="#F2F2F4F8" />
+      <SolidColorBrush x:Key="SidebarVeilBrush" Color="#B3FFFFFF" />
+      <SolidColorBrush x:Key="PopupFillBrush" Color="#F2F7F8FB" />
+      <SolidColorBrush x:Key="PageBaseBrush" Color="#F6F7FB" />
+      <SolidColorBrush x:Key="CardVeilBrush" Color="#E6EDEFF5" />
+      <SolidColorBrush x:Key="ScrollThumbBrush" Color="#40000000" />
+      <SolidColorBrush x:Key="ScrollThumbHoverBrush" Color="#70000000" />
+      <SolidColorBrush x:Key="GlassSheenBrush" Color="#E6FFFFFF" />
+      <SolidColorBrush x:Key="GlassFieldBrush" Color="#0D000000" />
+      <SolidColorBrush x:Key="GlassFieldFocusBrush" Color="#1A000000" />
+      <SolidColorBrush x:Key="GlassChipBrush" Color="#12000000" />
+      <SolidColorBrush x:Key="GlassTrackBrush" Color="#1A000000" />
+      <!-- 阅读页：浅色主题下同样的结构换成纸面配色 -->
+      <SolidColorBrush x:Key="ReaderStageBrush" Color="#EDEFF6" />
+      <SolidColorBrush x:Key="ReaderPageFillBrush" Color="#FFFFFF" />
+      <SolidColorBrush x:Key="ReaderSkeletonBrush" Color="#E7EAF1" />
+      <SolidColorBrush x:Key="ReaderSkeletonInnerBrush" Color="#F1F3F8" />
+      <SolidColorBrush x:Key="ReaderPillBrush" Color="#0F000000" />
+      <SolidColorBrush x:Key="ReaderPillHoverBrush" Color="#1F000000" />
+      <SolidColorBrush x:Key="ReaderPillBorderBrush" Color="#14000000" />
+      <SolidColorBrush x:Key="ReaderChipBrush" Color="#0D000000" />
+      <SolidColorBrush x:Key="ReaderChipBorderBrush" Color="#1F000000" />
+      <SolidColorBrush x:Key="ReaderScrimBrush" Color="#F2F6F7FB" />
+      <SolidColorBrush x:Key="ReaderNoticeBrush" Color="#F2FFFFFF" />
+      <SolidColorBrush x:Key="ReaderNavBrush" Color="#FFFFFFFF" />
+      <SolidColorBrush x:Key="ReaderSheetBrush" Color="#FFFBFCFE" />
+
+      <!-- 阅读页顶栏 / 底部轨道：向页面淡出的竖向渐变 -->
+      <LinearGradientBrush x:Key="ReaderChromeTopBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+        <GradientStop Offset="0" Color="#F2F6F7FB" />
+        <GradientStop Offset="0.72" Color="#99F6F7FB" />
+        <GradientStop Offset="1" Color="#00F6F7FB" />
+      </LinearGradientBrush>
+      <LinearGradientBrush x:Key="ReaderChromeBottomBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+        <GradientStop Offset="0" Color="#00F6F7FB" />
+        <GradientStop Offset="1" Color="#73F6F7FB" />
+      </LinearGradientBrush>
+
+      <LinearGradientBrush x:Key="WindowVeilBrush" StartPoint="0%,0%" EndPoint="100%,100%">
+        <GradientStop Offset="0" Color="#B3FFFFFF" />
+        <GradientStop Offset="0.45" Color="#66FFFFFF" />
+        <GradientStop Offset="1" Color="#80FFFFFF" />
+      </LinearGradientBrush>
+    </ResourceDictionary>
+
+  </ResourceDictionary.ThemeDictionaries>
+
+  <!-- ============================================================ 字体排版 -->
+  <FontFamily x:Key="FontUi">Inter, Microsoft YaHei UI, Microsoft YaHei, Segoe UI, sans-serif</FontFamily>
+  <FontFamily x:Key="FontDisplay">Inter, Microsoft YaHei UI, Microsoft YaHei, Segoe UI</FontFamily>
+
+  <x:Double x:Key="FontSizeDisplay">34</x:Double>
+  <x:Double x:Key="FontSizeH1">26</x:Double>
+  <x:Double x:Key="FontSizeH2">19</x:Double>
+  <x:Double x:Key="FontSizeH3">15</x:Double>
+  <x:Double x:Key="FontSizeBody">13.5</x:Double>
+  <x:Double x:Key="FontSizeCaption">12</x:Double>
+  <x:Double x:Key="FontSizeMicro">11</x:Double>
+
+  <CornerRadius x:Key="RadiusSm">8</CornerRadius>
+  <CornerRadius x:Key="RadiusMd">12</CornerRadius>
+  <CornerRadius x:Key="RadiusLg">18</CornerRadius>
+  <CornerRadius x:Key="RadiusXl">24</CornerRadius>
+</ResourceDictionary>

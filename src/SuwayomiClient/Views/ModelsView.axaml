@@ -1,0 +1,245 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Suwayomi.Client.ViewModels"
+             xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             xmlns:lucide="https://github.com/AIDotNet/TKCode.Arc/lucide"
+             x:Class="Suwayomi.Client.Views.ModelsView"
+             x:DataType="vm:ModelsViewModel"
+             x:CompileBindings="False">
+
+  <UserControl.Styles>
+    <Style Selector="ListBox.modellist">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0" />
+    </Style>
+    <Style Selector="ListBox.modellist ListBoxItem">
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Margin" Value="0,0,0,8" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <ContentPresenter Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}"
+                            HorizontalContentAlignment="Stretch" />
+        </ControlTemplate>
+      </Setter>
+    </Style>
+
+    <!-- 选中态：整块配置卡片点亮成强调色底 + 描边，左侧再压一条强调色竖条；悬停是更淡的一层。
+         模板被改成裸 ContentPresenter，ListBox 自带的选中高亮不会出现，所以这里自己画。 -->
+    <Style Selector="Border.modelcard">
+      <Setter Property="Background" Value="{arc:ArcDesignTokenResource SurfaceRaised}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <BrushTransition Property="Background" Duration="0:0:0.16" Easing="CubicEaseOut" />
+          <BrushTransition Property="BorderBrush" Duration="0:0:0.16" Easing="CubicEaseOut" />
+          <DoubleTransition Property="Opacity" Duration="0:0:0.16" Easing="CubicEaseOut" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="ListBox.modellist ListBoxItem:pointerover Border.modelcard">
+      <Setter Property="Background" Value="{DynamicResource BgElev2Brush}" />
+    </Style>
+    <Style Selector="ListBox.modellist ListBoxItem:selected Border.modelcard">
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector="ListBox.modellist ListBoxItem:selected Border.modelcard Border.accentbar">
+      <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector="Border.accentbar">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="CornerRadius" Value="2" />
+        <Setter Property="Width" Value="3" />
+      <Setter Property="Margin" Value="0,2,8,2" />
+      <Setter Property="VerticalAlignment" Value="Stretch" />
+    </Style>
+  </UserControl.Styles>
+
+  <Grid RowDefinitions="Auto,*" Margin="40,30,40,0">
+
+    <!-- ============================================ 头部 -->
+    <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,20">
+      <StackPanel Grid.Column="0" Spacing="5">
+        <SelectableTextBlock Text="翻译模型" Classes="display" />
+        <TextBlock Text="{Binding ActiveSummary}" Classes="caption"
+                   Foreground="{arc:ArcDesignTokenResource TextSecondary}" />
+      </StackPanel>
+
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
+        <arc:Badge Content="{Binding CountLabel}" Tone="Neutral" Size="Small" VerticalAlignment="Center" />
+
+        <arc:Button Variant="Secondary" Size="Small" Command="{Binding AddModelCommand}">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <lucide:LucideIcon Kind="Plus" Size="15" />
+            <TextBlock Text="新增模型" VerticalAlignment="Center" />
+          </StackPanel>
+        </arc:Button>
+
+        <arc:Button Variant="Secondary" Size="Small" Command="{Binding TestModelCommand}"
+                    IsEnabled="{Binding !IsTesting}">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <lucide:LucideIcon Kind="Wand2" Size="15" />
+            <TextBlock Text="测试连通性" VerticalAlignment="Center" IsVisible="{Binding IsNotTesting}" />
+            <TextBlock Text="正在请求模型…" VerticalAlignment="Center" IsVisible="{Binding IsTesting}" />
+          </StackPanel>
+        </arc:Button>
+
+        <arc:Button Variant="Secondary" Size="Small" Command="{Binding TestTranslationCommand}"
+                    IsEnabled="{Binding !IsTestingTranslation}">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <lucide:LucideIcon Kind="Languages" Size="15" />
+            <TextBlock Text="翻译测试" VerticalAlignment="Center" IsVisible="{Binding IsNotTestingTranslation}" />
+            <TextBlock Text="正在翻译…" VerticalAlignment="Center" IsVisible="{Binding IsTestingTranslation}" />
+          </StackPanel>
+        </arc:Button>
+
+        <arc:Button Variant="Primary" Size="Small" Command="{Binding SetActiveModelCommand}"
+                    IsVisible="{Binding IsNotActiveModel}">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <lucide:LucideIcon Kind="Check" Size="15" />
+            <TextBlock Text="设为当前使用" VerticalAlignment="Center" FontWeight="SemiBold" />
+          </StackPanel>
+        </arc:Button>
+      </StackPanel>
+    </Grid>
+
+    <!-- ============================================ 列表 + 编辑表单 -->
+    <Grid Grid.Row="1" ColumnDefinitions="270,*" ColumnSpacing="20" Margin="0,0,0,24">
+
+      <!-- 左：已保存的配置 -->
+      <arc:GlassCard Grid.Column="0" Padding="12,14">
+        <Grid RowDefinitions="Auto,*,Auto">
+          <TextBlock Grid.Row="0" Text="已保存的配置" Classes="micro" Margin="4,0,0,10"
+                     Foreground="{arc:ArcDesignTokenResource TextMuted}" />
+
+          <ListBox Grid.Row="1" Classes="modellist" ItemsSource="{Binding Items}"
+                   SelectedItem="{Binding Selected, Mode=TwoWay}" SelectionMode="Single">
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <Border Classes="modelcard" CornerRadius="10" Padding="11,9">
+                  <Grid ColumnDefinitions="Auto,*,Auto">
+                    <Border Grid.Column="0" Classes="accentbar" />
+                    <StackPanel Grid.Column="1" Spacing="3">
+                      <TextBlock Text="{Binding DisplayName}" FontSize="13.5" FontWeight="Medium"
+                                 TextTrimming="CharacterEllipsis" />
+                      <TextBlock Text="{Binding Summary}" Classes="micro"
+                                 Foreground="{arc:ArcDesignTokenResource TextMuted}"
+                                 TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                    <arc:Badge Grid.Column="2" Content="使用中" Tone="Success" Size="Small"
+                               VerticalAlignment="Center" IsVisible="{Binding IsActive}" />
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+
+          <arc:Button Grid.Row="2" Variant="Ghost" Size="Small" Margin="0,8,0,0"
+                      HorizontalAlignment="Left" Command="{Binding DeleteModelCommand}"
+                      IsEnabled="{Binding HasSelection}">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <lucide:LucideIcon Kind="Trash2" Size="15" />
+              <TextBlock Text="删除这个配置" VerticalAlignment="Center" />
+            </StackPanel>
+          </arc:Button>
+        </Grid>
+      </arc:GlassCard>
+
+      <!-- 右：选中配置的编辑表单 -->
+      <arc:ScrollArea Grid.Column="1" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Spacing="14">
+        <arc:GlassCard IsVisible="{Binding HasSelection}" Margin="0,0,4,0">
+          <StackPanel Spacing="16">
+            <StackPanel Spacing="3">
+              <TextBlock Text="模型配置" FontSize="15.5"
+                         FontWeight="{arc:ArcDesignTokenResource WeightMedium}"
+                         Foreground="{arc:ArcDesignTokenResource Foreground}" />
+              <TextBlock Text="改动会立即保存；「设为当前使用」决定阅读器实际调用哪一个"
+                         FontSize="{arc:ArcDesignTokenResource TypeSM}"
+                         Foreground="{arc:ArcDesignTokenResource TextSecondary}"
+                         TextWrapping="Wrap" />
+            </StackPanel>
+
+            <StackPanel Spacing="14">
+              <arc:Input Label="配置名称" Width="520" HorizontalAlignment="Left"
+                         Text="{Binding ModelName, Mode=TwoWay}"
+                         Placeholder="例如：通义千问 · 主力"
+                         Description="只用于区分不同配置，随便起个名字即可" />
+
+              <arc:Select Label="服务提供方" Width="520" HorizontalAlignment="Left"
+                          ItemsSource="{Binding Providers}"
+                          DisplayMemberBinding="{Binding Name}"
+                          SelectedItem="{Binding Provider, Mode=TwoWay}"
+                          Description="{Binding Provider.Hint}" />
+
+              <arc:Input Label="Base URL" Width="520" HorizontalAlignment="Left"
+                         Text="{Binding BaseUrl, Mode=TwoWay}"
+                         Placeholder="https://…/v1" />
+
+              <arc:Input Label="模型名称" Width="520" HorizontalAlignment="Left"
+                         IsVisible="{Binding IsNotBaiduProvider}"
+                         Text="{Binding Model, Mode=TwoWay}"
+                         Placeholder="支持图像的模型，例如 qwen-vl-max" />
+
+              <arc:Input Label="AppID" Width="520" HorizontalAlignment="Left"
+                         IsVisible="{Binding IsBaiduProvider}"
+                         Text="{Binding AppId, Mode=TwoWay}"
+                         Placeholder="百度翻译开放平台的 AppID"
+                         Description="百度翻译开放平台控制台「管理控制台 → 我的应用」里可以看到" />
+
+              <arc:Input Label="API Key" Width="520" HorizontalAlignment="Left"
+                         Text="{Binding ApiKey, Mode=TwoWay}" PasswordChar="●"
+                         Placeholder="sk-…" />
+
+              <!-- 请求方式：整页文字一次发完，还是每行单独并发请求 -->
+              <StackPanel Spacing="6" HorizontalAlignment="Left">
+                <TextBlock Text="翻译请求方式" FontSize="12"
+                           Foreground="{arc:ArcDesignTokenResource TextSecondary}" />
+                <arc:SegmentedControl HorizontalAlignment="Left"
+                                      SelectedValue="{Binding TranslationRequestMode, Mode=TwoWay}"
+                                      ToolTip.Tip="单请求 = 整页文字一次发完；并发逐条 = 每行单独发一次、最多 4 个同时在跑">
+                  <arc:SegmentedOption Value="单请求" Label="单请求" />
+                  <arc:SegmentedOption Value="并发逐条" Label="并发逐条" />
+                </arc:SegmentedControl>
+                <TextBlock Text="单请求 = 整页文字一次发完；并发逐条 = 每行单独发一次、最多 4 个同时在跑（模型容易漏行时选这个）"
+                           FontSize="11.5" TextWrapping="Wrap"
+                           Foreground="{arc:ArcDesignTokenResource TextSecondary}" />
+              </StackPanel>
+
+              <!-- 翻译测试：手动输入原文（一行一条），点右上角「翻译测试」用当前配置翻这些行 -->
+              <arc:Input Label="测试原文" Width="520" HorizontalAlignment="Left"
+                         Text="{Binding TranslationTestSample, Mode=TwoWay}"
+                         Height="110" AcceptsReturn="True" TextWrapping="Wrap"
+                         Placeholder="一行一条，例如：&#10;The rain is coming.&#10;We should go home now."
+                         Description="点右上角「翻译测试」用当前配置翻这些行，结果会显示在下方；多行时按翻译请求方式走" />
+
+              <Border IsVisible="{Binding HasTranslationTest}"
+                      Padding="14,12" CornerRadius="11"
+                      Background="#12FFFFFF" BorderBrush="#1FFFFFFF" BorderThickness="1">
+                <StackPanel Spacing="7">
+                  <TextBlock Text="测试译文" FontSize="12"
+                             FontWeight="{arc:ArcDesignTokenResource WeightMedium}"
+                             Foreground="{arc:ArcDesignTokenResource TextSecondary}" />
+                  <SelectableTextBlock Text="{Binding TranslationTestResult}" FontSize="13"
+                                       TextWrapping="Wrap"
+                                       Foreground="{arc:ArcDesignTokenResource Foreground}" />
+                </StackPanel>
+              </Border>
+            </StackPanel>
+          </StackPanel>
+        </arc:GlassCard>
+
+        <!-- 一个配置都没有（理论上不会发生）时的兜底 -->
+        <arc:GlassCard IsVisible="{Binding NoSelection}">
+          <TextBlock Text="左侧还没有模型配置，点右上角「新增模型」开始。" Classes="caption"
+                     Foreground="{arc:ArcDesignTokenResource TextSecondary}" TextWrapping="Wrap" />
+        </arc:GlassCard>
+        </StackPanel>
+      </arc:ScrollArea>
+    </Grid>
+  </Grid>
+</UserControl>

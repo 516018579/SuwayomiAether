@@ -1,0 +1,182 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="using:Suwayomi.Client.Controls"
+             xmlns:vm="using:Suwayomi.Client.ViewModels"
+             xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             xmlns:lucide="https://github.com/AIDotNet/TKCode.Arc/lucide"
+             x:Class="Suwayomi.Client.Views.HistoryView"
+             x:DataType="vm:HistoryViewModel"
+             x:CompileBindings="False">
+
+  <UserControl.Styles>
+    <!-- 历史列表：只保留 ContentPresenter，去掉 ListBoxItem 自带的选择高亮 -->
+    <Style Selector="ListBox.histlist">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0" />
+    </Style>
+    <Style Selector="ListBox.histlist ListBoxItem">
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Margin" Value="0" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <ContentPresenter Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}"
+                            HorizontalContentAlignment="Stretch" />
+        </ControlTemplate>
+      </Setter>
+    </Style>
+  </UserControl.Styles>
+
+  <Grid RowDefinitions="Auto,*,Auto" Margin="40,30,40,0">
+    <!-- ============================================ 头部 -->
+    <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,22">
+      <StackPanel Grid.Column="0" Spacing="8">
+        <SelectableTextBlock Text="历史" Classes="display" />
+        <TextBlock Text="{Binding Summary}" Classes="caption" />
+      </StackPanel>
+
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+        <arc:SearchField Width="240" IsLabelVisible="False" FontSize="12.5"
+                         Placeholder="搜索作品或章节…"
+                         Text="{Binding SearchText, Mode=TwoWay}"
+                         TextChanged="OnSearchTextChanged">
+          <arc:SearchField.KeyBindings>
+            <KeyBinding Gesture="Escape" Command="{Binding ClearSearchCommand}" />
+          </arc:SearchField.KeyBindings>
+        </arc:SearchField>
+
+        <arc:Button Variant="Ghost" Size="Small" Command="{Binding ReloadListCommand}">
+          <StackPanel Orientation="Horizontal" Spacing="7">
+            <lucide:LucideIcon Kind="RefreshCw" Size="15" Classes.spin="{Binding IsRefreshing}"
+                               Foreground="{arc:ArcDesignTokenResource TextSecondary}" />
+            <TextBlock Text="刷新" VerticalAlignment="Center" />
+          </StackPanel>
+          <arc:Tooltip.Tip>重新从服务端读取阅读记录</arc:Tooltip.Tip>
+        </arc:Button>
+      </StackPanel>
+    </Grid>
+
+    <!-- ============================================ 列表 -->
+    <ListBox Grid.Row="1" x:Name="HistoryList" Classes="histlist"
+             ItemsSource="{Binding Items}" SelectionMode="Single" SelectedIndex="-1"
+             IsVisible="{Binding HasItems}">
+      <ListBox.ItemsPanel>
+        <ItemsPanelTemplate>
+          <VirtualizingStackPanel />
+        </ItemsPanelTemplate>
+      </ListBox.ItemsPanel>
+      <ListBox.ItemTemplate>
+          <DataTemplate>
+            <!-- 磨砂玻璃卡片：与设置页一致，鼠标移入时光泽跟着指针走，而不是整行换色 -->
+            <!-- 左右各留 16 DIP：列表边界会裁掉超出的投影，不留白就只有底部一条直边阴影，与圆角卡片对不上 -->
+            <arc:GlassCard Margin="16,0,16,12" Padding="0" AttachedToVisualTree="OnCardAttached">
+              <StackPanel>
+                <Grid ColumnDefinitions="*,Auto" Margin="12,10" ColumnSpacing="10">
+                  <!-- 可点击区域：封面 + 文字 -->
+                  <arc:Button Grid.Column="0" Variant="Text" Padding="0"
+                              HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                              Command="{Binding $parent[ListBox].DataContext.OpenCommand}"
+                              CommandParameter="{Binding}">
+                    <!-- Arc 的 Button 模板不会拉伸内容，内容按自然宽居中排布；
+                         显式撑满按钮宽度才能在左侧对齐。 -->
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14"
+                          HorizontalAlignment="Stretch"
+                          Width="{Binding $parent[Button].Bounds.Width}">
+                      <Border Grid.Column="0" Width="52" Height="72" CornerRadius="8"
+                              Background="{arc:ArcDesignTokenResource SurfaceRaised}" ClipToBounds="True">
+                        <Panel>
+                          <TextBlock Text="{Binding Title}" IsVisible="{Binding !HasCover}"
+                                     Classes="micro" Foreground="{arc:ArcDesignTokenResource TextMuted}"
+                                     TextWrapping="Wrap" TextAlignment="Center"
+                                     HorizontalAlignment="Center" VerticalAlignment="Center"
+                                     Margin="4" />
+                          <Image Source="{Binding Cover}" Stretch="UniformToFill" />
+                        </Panel>
+                      </Border>
+
+                      <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="5">
+                        <SelectableTextBlock Text="{Binding Title}" FontSize="14.5" FontWeight="SemiBold"
+                                             TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{Binding ChapterLabel}" Classes="caption"
+                                   Foreground="{arc:ArcDesignTokenResource TextSecondary}"
+                                   TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{Binding Subtitle}" Classes="micro"
+                                   Foreground="{arc:ArcDesignTokenResource TextMuted}" />
+                        <arc:Progress Value="{Binding Percent}" Maximum="100"
+                                      IsValueVisible="False" Width="220"
+                                      HorizontalAlignment="Left" Margin="0,2,0,0" />
+                      </StackPanel>
+                    </Grid>
+                  </arc:Button>
+
+                  <!-- 操作 -->
+                  <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6"
+                              VerticalAlignment="Center">
+                    <arc:Button Variant="Ghost" Size="Small"
+                                Command="{Binding $parent[ListBox].DataContext.OpenCommand}"
+                                CommandParameter="{Binding}">
+                      <TextBlock Text="继续阅读" FontSize="12" />
+                    </arc:Button>
+                  </StackPanel>
+                </Grid>
+              </StackPanel>
+            </arc:GlassCard>
+          </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ListBox>
+
+    <!-- ============================================ 首次加载：数据到达前占住列表区域并给出动画 -->
+    <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="11"
+                HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,42,0,0"
+                IsVisible="{Binding IsInitialLoading}">
+      <arc:MorphLoader Size="20" Variant="Ring" Theme="{x:Null}"
+                       Foreground="{arc:ArcDesignTokenResource Accent}"
+                       VerticalAlignment="Center" />
+      <TextBlock Text="正在读取阅读记录…" Classes="caption" VerticalAlignment="Center"
+                 Foreground="{arc:ArcDesignTokenResource TextMuted}" />
+    </StackPanel>
+
+    <!-- ============================================ 分页页脚 -->
+    <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="9" HorizontalAlignment="Center"
+                Margin="0,10,0,10" IsVisible="{Binding IsLoadingMore}">
+      <arc:MorphLoader Size="16" Variant="Ring" Theme="{x:Null}"
+                       Foreground="{arc:ArcDesignTokenResource Accent}"
+                       VerticalAlignment="Center" />
+      <TextBlock Text="正在加载更多记录…" Classes="micro"
+                 Foreground="{arc:ArcDesignTokenResource TextMuted}" VerticalAlignment="Center" />
+    </StackPanel>
+
+    <!-- ============================================ 空状态：整页没有任何记录 / 搜索没有命中 -->
+    <!-- 首次加载期间由 ShowEmptyState 挡住：数据还没回来时不该断言「还没有阅读记录」。 -->
+    <Grid Grid.Row="1" VerticalAlignment="Top" IsVisible="{Binding ShowEmptyState}">
+      <arc:EmptyState Title="还没有阅读记录"
+                      Description="从书架或发现里打开任意一话，服务端会把读过的章节记录在这里。"
+                      IsVisible="{Binding !HasNoMatch}">
+        <arc:EmptyState.Icon>
+          <lucide:LucideIcon Kind="History" Size="28" />
+        </arc:EmptyState.Icon>
+      </arc:EmptyState>
+
+      <arc:EmptyState Title="没有匹配的阅读记录"
+                      Description="换个关键词试试，或者清除搜索查看全部记录。"
+                      IsVisible="{Binding HasNoMatch}">
+        <arc:EmptyState.Icon>
+          <lucide:LucideIcon Kind="Search" Size="28" />
+        </arc:EmptyState.Icon>
+        <arc:EmptyState.Action>
+          <arc:Button Variant="Secondary" Size="Small" Content="清除搜索"
+                      Command="{Binding ClearSearchCommand}" />
+        </arc:EmptyState.Action>
+      </arc:EmptyState>
+    </Grid>
+
+    <!-- 返回顶部：统一用 Arc 的 BackToTop 组件（Target 指到列表，超过一个屏才出现）。 -->
+    <arc:BackToTop Grid.Row="1" Target="{Binding #HistoryList}"
+                              HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                              Margin="0,0,20,4" />
+
+  </Grid>
+</UserControl>

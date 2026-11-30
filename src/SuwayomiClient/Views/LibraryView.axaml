@@ -1,0 +1,503 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="using:Suwayomi.Client.Controls"
+             xmlns:vm="using:Suwayomi.Client.ViewModels"
+             xmlns:models="using:Suwayomi.Client.Models"
+             xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             xmlns:lucide="https://github.com/AIDotNet/TKCode.Arc/lucide"
+             x:Class="Suwayomi.Client.Views.LibraryView"
+             x:DataType="vm:LibraryViewModel"
+             x:CompileBindings="False">
+
+  <UserControl.Styles>
+    <!-- 待移除的卡片变灰；撤回后再恢复原样。 -->
+    <Style Selector="Panel.removing Button.card">
+      <Setter Property="Opacity" Value="0.3" />
+    </Style>
+
+    <!-- 长按删除按钮：默认透明且缩小一圈，指针悬停到卡片上才淡入并放大。
+         按下的过程中指针会被这个按钮自己捕获，卡片的 :pointerover 会短暂丢失，
+         所以额外用 :holding / :confirmed 兜住，避免按住时按钮消失、松开后才又冒出来。
+         这里用 Opacity + Scale 而不是 IsVisible：IsVisible 不能参与过渡，会硬闪。 -->
+    <Style Selector="arc|HoldToConfirm.carddel">
+      <Setter Property="Opacity" Value="0" />
+      <Setter Property="IsHitTestVisible" Value="False" />
+      <Setter Property="RenderTransform" Value="scale(0.84)" />
+      <Setter Property="RenderTransformOrigin" Value="50%,50%" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <DoubleTransition Property="Opacity" Duration="0:0:0.16" Easing="CubicEaseOut" />
+          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.16" Easing="CubicEaseOut" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Button.card:pointerover arc|HoldToConfirm.carddel">
+      <Setter Property="Opacity" Value="1" />
+      <Setter Property="IsHitTestVisible" Value="True" />
+      <Setter Property="RenderTransform" Value="scale(1)" />
+    </Style>
+    <Style Selector="arc|HoldToConfirm.carddel:holding">
+      <Setter Property="Opacity" Value="1" />
+      <Setter Property="IsHitTestVisible" Value="True" />
+      <Setter Property="RenderTransform" Value="scale(1)" />
+    </Style>
+    <Style Selector="arc|HoldToConfirm.carddel:confirmed">
+      <Setter Property="Opacity" Value="1" />
+      <Setter Property="IsHitTestVisible" Value="True" />
+      <Setter Property="RenderTransform" Value="scale(1)" />
+    </Style>
+  <!-- 横幅叠放的三张封面：中间那本在最前，两侧各自斜着退到后面，换书时整体重排 -->
+    <Style Selector="Button.herofan">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0" />
+      <!-- 封面卡片是按钮的全部内容，按钮自身不应该再画任何东西：默认模板在悬浮/按下时
+           会描一圈边框、铺一层底色，叠在封面外沿很显眼，所以这里换成只有内容的中性模板。 -->
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Name="PART_Shell" Background="Transparent" BorderThickness="0" CornerRadius="0">
+            <ContentPresenter Content="{TemplateBinding Content}"
+                              ContentTemplate="{TemplateBinding ContentTemplate}"
+                              Padding="0"
+                              HorizontalAlignment="Center"
+                              VerticalAlignment="Center"
+                              HorizontalContentAlignment="Center"
+                              VerticalContentAlignment="Center" />
+          </Border>
+        </ControlTemplate>
+      </Setter>
+      <!-- 按钮比封面本身大一圈（封面 150x212 居中放在 170x236 里）：悬浮放大时
+           图片框会超出封面原本的矩形，按钮若正好等于封面大小就会把放大后的边切掉。 -->
+      <Setter Property="Width" Value="170" />
+      <Setter Property="Height" Value="236" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="RenderTransformOrigin" Value="50%,50%" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <DoubleTransition Property="Opacity" Duration="0:0:0.24" Easing="CubicEaseOut" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Button.herofan.left">
+      <Setter Property="Opacity" Value="0.94" />
+      <Setter Property="Panel.ZIndex" Value="1" />
+      <Setter Property="RenderTransform" Value="translate(-94px,12px) rotate(-9deg) scale(0.83)" />
+    </Style>
+    <Style Selector="Button.herofan.right">
+      <Setter Property="Opacity" Value="0.94" />
+      <Setter Property="Panel.ZIndex" Value="1" />
+      <Setter Property="RenderTransform" Value="translate(94px,12px) rotate(9deg) scale(0.83)" />
+    </Style>
+    <Style Selector="Button.herofan.center">
+      <Setter Property="Opacity" Value="1" />
+      <Setter Property="Panel.ZIndex" Value="3" />
+      <Setter Property="RenderTransform" Value="translate(0px,-6px) scale(1)" />
+    </Style>
+    <!-- 悬浮效果：鼠标停在哪张上，哪张就压到最上层并提亮。
+         卡片自身的位置/角度由换书动画独占（代码逐帧写 RenderTransform），所以
+         「放大抬起」这个动作挂到卡片里的图片框上做，两者互不抢占同一个属性。 -->
+    <Style Selector="Button.herofan.left:pointerover">
+      <Setter Property="Opacity" Value="1" />
+      <Setter Property="Panel.ZIndex" Value="4" />
+    </Style>
+    <Style Selector="Button.herofan.right:pointerover">
+      <Setter Property="Opacity" Value="1" />
+      <Setter Property="Panel.ZIndex" Value="4" />
+    </Style>
+    <Style Selector="Button.herofan.center:pointerover">
+      <Setter Property="Opacity" Value="1" />
+      <Setter Property="Panel.ZIndex" Value="4" />
+    </Style>
+    <!-- 进入漫画按钮：一个真正的圆（自己画模板，不用 Arc 的胶囊外壳，免得被它的
+         圆角令牌画成圆角方块）；平时隐藏，鼠标移到某张封面上时才淡入，
+         隐藏时不占命中，免得盖住封面本身那一下点击。 -->
+    <Style Selector="Button.cardaction">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Width" Value="30" />
+      <Setter Property="Height" Value="30" />
+      <Setter Property="Opacity" Value="0" />
+      <Setter Property="IsHitTestVisible" Value="False" />
+      <Setter Property="RenderTransformOrigin" Value="50%,50%" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Width="30" Height="30" CornerRadius="15" ClipToBounds="True"
+                  BoxShadow="0 6 16 0 #59000000">
+            <Border.Background>
+              <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+                <GradientStop Color="#7C6BFF" Offset="0" />
+                <GradientStop Color="#FF6FA5" Offset="1" />
+              </LinearGradientBrush>
+            </Border.Background>
+            <ContentPresenter Content="{TemplateBinding Content}"
+                              HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+        </ControlTemplate>
+      </Setter>
+      <Setter Property="Transitions">
+        <Transitions>
+          <DoubleTransition Property="Opacity" Duration="0:0:0.18" Easing="CubicEaseOut" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Button.herofan:pointerover Button.cardaction">
+      <Setter Property="Opacity" Value="1" />
+      <Setter Property="IsHitTestVisible" Value="True" />
+    </Style>
+    <Style Selector="Border.heroart">
+      <Setter Property="RenderTransformOrigin" Value="50%,50%" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.24" Easing="CubicEaseOut" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Button.herofan.left:pointerover Border.heroart,
+                     Button.herofan.right:pointerover Border.heroart">
+      <Setter Property="RenderTransform" Value="scale(1.08)" />
+    </Style>
+    <Style Selector="Button.herofan.center:pointerover Border.heroart">
+      <Setter Property="RenderTransform" Value="scale(1.05) translate(0px,-5px)" />
+    </Style>
+  </UserControl.Styles>
+
+  <Grid>
+    <arc:ScrollArea x:Name="LibraryScroll" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Margin="40,30,40,56" Spacing="26" HorizontalAlignment="Stretch">
+
+        <!-- ============================================================ 头部 -->
+        <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
+          <StackPanel Spacing="10">
+            <SelectableTextBlock Text="{Binding Greeting}" Classes="display" />
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <arc:Badge Content="{Binding CountLabel}" Tone="Neutral" Size="Small" />
+              <arc:Badge Content="{Binding UnreadLabel}" Tone="Info" Size="Small" />
+              <arc:Badge Content="{Binding SourceBadge}" Tone="Success" Size="Small" />
+            </StackPanel>
+          </StackPanel>
+
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+            <arc:SearchField Width="240" IsLabelVisible="False" FontSize="12.5"
+                             Placeholder="搜索标题 / 作者 / 标签"
+                             Text="{Binding SearchText, Mode=TwoWay}" />
+
+            <arc:Select Width="124" MinWidth="0" FontSize="12.5" Placeholder="排序"
+                        ItemsSource="{Binding SortOptions}"
+                        SelectedItem="{Binding SelectedSort, Mode=TwoWay}" />
+
+            <arc:Button Variant="Secondary" Command="{Binding RefreshCommand}" arc:Tooltip.Tip="刷新书架">
+              <lucide:LucideIcon Kind="RefreshCw" Size="16" Classes.spin="{Binding IsBusy}" />
+            </arc:Button>
+
+          </StackPanel>
+        </Grid>
+
+        <!-- ============================================================ 主卡片 -->
+        <arc:Skeleton Height="264" Lines="3" IsVisible="{Binding ShowSkeleton}" Label="正在载入推荐" />
+
+        <Border x:Name="HeroCard" CornerRadius="{arc:ArcDesignTokenResource RadiusPanel}" ClipToBounds="True"
+                BoxShadow="0 26 60 0 #66000000"
+                IsVisible="{Binding Featured, Converter={x:Static ObjectConverters.IsNotNull}}"
+                Height="264">
+          <Grid>
+            <Border Background="{arc:ArcDesignTokenResource SurfaceRaised}" />
+            <Border>
+              <Border.Background>
+                <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+                  <GradientStop Color="#33231B4A" Offset="0" />
+                  <GradientStop Color="#2E1B1430" Offset="0.55" />
+                  <GradientStop Color="#4D0A0B10" Offset="1" />
+                </LinearGradientBrush>
+              </Border.Background>
+            </Border>
+
+            <!-- 旋转封面背后的柔和强调光晕 -->
+            <Ellipse Width="640" Height="640" HorizontalAlignment="Right" VerticalAlignment="Center"
+                     Margin="0,0,-140,0">
+              <Ellipse.Fill>
+                <RadialGradientBrush Center="50%,50%" GradientOrigin="50%,50%"
+                                     RadiusX="50%" RadiusY="50%">
+                  <GradientStop Color="#337C6BFF" Offset="0" />
+                  <GradientStop Color="#12FF6FA5" Offset="0.52" />
+                  <GradientStop Color="#00000000" Offset="1" />
+                </RadialGradientBrush>
+              </Ellipse.Fill>
+            </Ellipse>
+
+            <Grid Margin="34,0" ColumnDefinitions="*,Auto">
+              <StackPanel VerticalAlignment="Center" Spacing="12" MaxWidth="560" HorizontalAlignment="Left">
+                <TextBlock Text="继续你的旅程" Classes="micro" />
+                <SelectableTextBlock Text="{Binding Featured.Title}" FontSize="32" FontWeight="Bold"
+                                     Classes="copy-title" ToolTip.Tip="右键复制标题"
+                                     TextTrimming="CharacterEllipsis" />
+                <TextBlock Text="{Binding Featured.Description}" Classes="caption" MaxLines="2"
+                           TextTrimming="CharacterEllipsis" LineHeight="20" />
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <arc:Badge Content="{Binding Featured.GenreLine}" Tone="Info" Size="Small" />
+                  <arc:Badge Content="{Binding Featured.AuthorLine}" Tone="Neutral" Size="Small" />
+                  <arc:Badge Content="{Binding Featured.UnreadBadge}" Tone="Success" Size="Small" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,6,0,0">
+                  <!-- 继续阅读占主 CTA 位：直接接着读历史记录里最新的一条（没有历史时退回当前推荐那本）。 -->
+                  <arc:Button Variant="Primary" Command="{Binding ContinueLatestCommand}"
+                              arc:Tooltip.Tip="继续阅读最近在读的一本">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <lucide:LucideIcon Kind="Play" Size="16" />
+                      <TextBlock Text="继续阅读" VerticalAlignment="Center" FontWeight="SemiBold" />
+                    </StackPanel>
+                  </arc:Button>
+                </StackPanel>
+              </StackPanel>
+
+              <!-- 横幅轮换：三本候选书像一叠照片那样错开叠着，中间那本在最前面；
+                   6 秒自动换下一本，左右两张点一下也能直接切过去。
+                   绘制顺序 = 子元素顺序，所以「中间」那个必须写在最后，当前这本才压在最上层。 -->
+              <Panel x:Name="HeroFan" Grid.Column="1" Width="392" Height="238" VerticalAlignment="Center"
+                     HorizontalAlignment="Right" Margin="0,0,6,0">
+                <Button x:Name="HeroLeftCard" Classes="herofan left" DataContext="{Binding HeroLeft}"
+                        IsVisible="{Binding Manga, Converter={x:Static ObjectConverters.IsNotNull}}"
+                        Command="{Binding $parent[UserControl].DataContext.SelectHeroCommand}"
+                        CommandParameter="{Binding}"
+                        arc:Tooltip.Tip="{Binding Manga.Title}">
+                  <Panel Width="150" Height="212">
+                    <Border Classes="heroart" Width="150" Height="212"
+                            CornerRadius="{arc:ArcDesignTokenResource RadiusControl}" ClipToBounds="True"
+                            BoxShadow="0 22 46 0 #7F000000">
+                      <Image Source="{Binding Manga.Cover}" Stretch="UniformToFill" />
+                    </Border>
+
+                    <!-- 进入漫画：平时隐藏，鼠标移到这张封面上才淡入 -->
+                    <Button Classes="cardaction"
+                            HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,6,6"
+                            RenderTransform="scale(1.21)"
+                            Command="{Binding $parent[UserControl].DataContext.OpenCommand}"
+                            CommandParameter="{Binding Manga}" arc:Tooltip.Tip="进入漫画">
+                      <lucide:LucideIcon Kind="BookOpen" Size="15" Foreground="White" />
+                    </Button>
+                  </Panel>
+                </Button>
+
+                <Button x:Name="HeroRightCard" Classes="herofan right" DataContext="{Binding HeroRight}"
+                        IsVisible="{Binding Manga, Converter={x:Static ObjectConverters.IsNotNull}}"
+                        Command="{Binding $parent[UserControl].DataContext.SelectHeroCommand}"
+                        CommandParameter="{Binding}"
+                        arc:Tooltip.Tip="{Binding Manga.Title}">
+                  <Panel Width="150" Height="212">
+                    <Border Classes="heroart" Width="150" Height="212"
+                            CornerRadius="{arc:ArcDesignTokenResource RadiusControl}" ClipToBounds="True"
+                            BoxShadow="0 22 46 0 #7F000000">
+                      <Image Source="{Binding Manga.Cover}" Stretch="UniformToFill" />
+                    </Border>
+
+                    <!-- 进入漫画：平时隐藏，鼠标移到这张封面上才淡入 -->
+                    <Button Classes="cardaction"
+                            HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,6,6"
+                            RenderTransform="scale(1.21)"
+                            Command="{Binding $parent[UserControl].DataContext.OpenCommand}"
+                            CommandParameter="{Binding Manga}" arc:Tooltip.Tip="进入漫画">
+                      <lucide:LucideIcon Kind="BookOpen" Size="15" Foreground="White" />
+                    </Button>
+                  </Panel>
+                </Button>
+
+                <Button x:Name="HeroCenterCard" Classes="herofan center" DataContext="{Binding HeroCenter}"
+                        IsVisible="{Binding Manga, Converter={x:Static ObjectConverters.IsNotNull}}"
+                        Command="{Binding $parent[UserControl].DataContext.SelectHeroCommand}"
+                        CommandParameter="{Binding}"
+                        arc:Tooltip.Tip="{Binding Manga.Title}">
+                  <Panel Width="150" Height="212">
+                    <Border Classes="heroart" Width="150" Height="212"
+                            CornerRadius="{arc:ArcDesignTokenResource RadiusControl}" ClipToBounds="True"
+                            BoxShadow="0 26 52 0 #8C000000">
+                      <Image Source="{Binding Manga.Cover}" Stretch="UniformToFill" />
+                    </Border>
+
+                    <!-- 进入漫画：平时隐藏，鼠标移到这张封面上才淡入 -->
+                    <Button Classes="cardaction"
+                            HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,8,8"
+                            Command="{Binding $parent[UserControl].DataContext.OpenCommand}"
+                            CommandParameter="{Binding Manga}" arc:Tooltip.Tip="进入漫画">
+                      <lucide:LucideIcon Kind="BookOpen" Size="15" Foreground="White" />
+                    </Button>
+                  </Panel>
+                </Button>
+
+                </Panel>
+            </Grid>
+          </Grid>
+        </Border>
+
+        <!-- ============================================================ 网格表头 -->
+        <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
+          <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+            <SelectableTextBlock Text="书架" Classes="h2" />
+            <arc:Badge Content="{Binding ShelfBadge}" Tone="Neutral" Size="Small" VerticalAlignment="Center" />
+          </StackPanel>
+
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6"
+                      IsVisible="{Binding HasSearch}">
+            <TextBlock Text="筛选自" Classes="micro" VerticalAlignment="Center" />
+            <arc:Button Variant="Text" Size="Small" Command="{Binding ClearSearchCommand}" Content="清除" />
+          </StackPanel>
+        </Grid>
+
+        <!-- ============================================================ 加载骨架 -->
+        <ItemsControl IsVisible="{Binding ShowSkeleton}" ItemsSource="{Binding SkeletonSlots}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <WrapPanel Orientation="Horizontal" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <StackPanel Width="164" Margin="0,0,20,26" Spacing="10">
+                <arc:Skeleton Height="236" Lines="1" Label="正在载入封面" />
+                <arc:Skeleton Lines="2" Label="正在载入标题" />
+              </StackPanel>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <!-- ============================================================ 卡片 -->
+        <ItemsControl ItemsSource="{Binding Items}" IsVisible="{Binding !ShowSkeleton}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <WrapPanel Orientation="Horizontal" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="models:Manga">
+              <!-- 卡片沿用 Arc 化之前的外观：圆角封面 + 阴影 + 悬停上浮，
+                   外壳是原生 Button，样式来自 Styles.axaml 的 Button.card。 -->
+              <Panel Width="164" Margin="0,0,20,26" VerticalAlignment="Top"
+                     Classes.removing="{Binding IsRemovalPending}">
+                <Button Classes="card" Width="164" VerticalAlignment="Top"
+                        IsEnabled="{Binding !IsRemovalPending}"
+                        Command="{Binding $parent[ItemsControl].DataContext.OpenCommand}"
+                        CommandParameter="{Binding}">
+                  <StackPanel Spacing="10">
+                    <Border Height="236" CornerRadius="13" ClipToBounds="True"
+                            BoxShadow="0 12 28 0 #66000000">
+                      <Grid>
+                        <Border Background="{DynamicResource BgElev2Brush}" />
+                        <Image Source="{Binding Cover}" Stretch="UniformToFill" />
+                        <Border VerticalAlignment="Bottom" Height="86" IsHitTestVisible="False">
+                          <Border.Background>
+                            <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+                              <GradientStop Color="#00000000" Offset="0" />
+                              <GradientStop Color="#B3000000" Offset="1" />
+                            </LinearGradientBrush>
+                          </Border.Background>
+                        </Border>
+
+                        <Border IsVisible="{Binding HasUnread}" CornerRadius="9"
+                                Background="#B37C6BFF" Padding="7,3"
+                                HorizontalAlignment="Right" VerticalAlignment="Top" Margin="10">
+                          <TextBlock Text="{Binding UnreadBadge}" FontSize="11" FontWeight="SemiBold"
+                                     Foreground="#FFFFFFFF" VerticalAlignment="Center" />
+                        </Border>
+
+                        <!-- 指针悬停到卡片上时才出现：按住不放才移出（Arc 的 HoldToConfirm，
+                             按住时填充从左往右推进，提前松手会回退）。
+                             显隐交给本文件 UserControl.Styles 里的 carddel 样式，别在这里绑 IsVisible，
+                             否则按住期间的 :holding 状态会被绑定值压掉。 -->
+                        <Grid Width="140" Height="30"
+                              HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,14">
+                          <!-- 磨砂玻璃底：让长按按钮在封面上呈半透明模糊，而不是一块实心 Danger 色。
+                               玻璃底与按钮共用显隐（透明度跟着长按按钮走），
+                               并且不参与命中测试，指针事件仍然落在按钮上。 -->
+                          <Panel IsHitTestVisible="False" Opacity="{Binding #DelCard.Opacity}">
+                            <arc:GlassCard Padding="0" CornerRadius="15"
+                                           HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
+                            <!-- 再压一层半透明卡底色：只靠玻璃太通透，封面花纹会透出来 -->
+                            <Border CornerRadius="15"
+                                    HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                                    Background="{DynamicResource BgElev1Brush}" Opacity="0.62"
+                                    BorderBrush="{DynamicResource GlassBorderBrush}" BorderThickness="1" />
+                          </Panel>
+                          <arc:HoldToConfirm x:Name="DelCard" Classes="carddel"
+                                             Label="长按移出" ConfirmedLabel="已移出"
+                                             HoldDuration="0:0:0.9" Tone="Danger"
+                                             Width="140" Height="30" MinHeight="0" Padding="10,0" FontSize="11"
+                                             Background="Transparent" BorderThickness="0"
+                                             IsConfirmed="{Binding IsRemovalPending, Mode=OneWay}"
+                                             Command="{Binding $parent[ItemsControl].DataContext.BeginRemoveCommand}"
+                                             CommandParameter="{Binding}" />
+                        </Grid>
+                      </Grid>
+                    </Border>
+
+                    <StackPanel Spacing="3" HorizontalAlignment="Stretch">
+                      <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold"
+                                 MaxLines="1" TextTrimming="CharacterEllipsis" />
+                      <TextBlock Text="{Binding SubLine}" FontSize="11.5" MaxLines="1"
+                                 Foreground="{DynamicResource TextSecondaryBrush}"
+                                 TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                  </StackPanel>
+                </Button>
+
+                <!-- 待移除：卡片禁用，只留一个撤回入口；窗口结束后才真正从书架消失。 -->
+                <Border IsVisible="{Binding IsRemovalPending}"
+                        CornerRadius="13" Background="#E60A0C12"
+                        BorderThickness="1" BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}">
+                  <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="9">
+                    <lucide:LucideIcon Kind="Check" Size="20" HorizontalAlignment="Center"
+                                       Foreground="{arc:ArcDesignTokenResource Success}" />
+                    <TextBlock Text="已移出书架" FontSize="12" HorizontalAlignment="Center"
+                               Foreground="{arc:ArcDesignTokenResource TextSecondary}" />
+                    <arc:Button Variant="Secondary" Size="Small" Content="撤回"
+                                Command="{Binding $parent[ItemsControl].DataContext.UndoRemoveCommand}"
+                                CommandParameter="{Binding}" />
+                  </StackPanel>
+                </Border>
+              </Panel>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <!-- ============================================================ 空状态 -->
+        <arc:EmptyState IsVisible="{Binding ShowEmpty}"
+                        Title="没有匹配的作品"
+                        Description="换个关键词，或者清除筛选条件"
+                        HorizontalAlignment="Center" Margin="0,40,0,0">
+          <arc:EmptyState.Icon>
+            <lucide:LucideIcon Kind="BookOpen" Size="28" />
+          </arc:EmptyState.Icon>
+          <arc:EmptyState.Action>
+            <arc:Button Variant="Secondary" Command="{Binding ClearSearchCommand}">
+              <StackPanel Orientation="Horizontal" Spacing="7">
+                <lucide:LucideIcon Kind="X" Size="14" />
+                <TextBlock Text="清除筛选" VerticalAlignment="Center" />
+              </StackPanel>
+            </arc:Button>
+          </arc:EmptyState.Action>
+        </arc:EmptyState>
+
+        <arc:Alert Tone="Danger" IsOpen="{Binding HasError}" Title="书架出现问题"
+                   Content="{Binding Error}" />
+      </StackPanel>
+    </arc:ScrollArea>
+
+    <!-- 底部轻提示 -->
+    <Border VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,30"
+            CornerRadius="{arc:ArcDesignTokenResource RadiusPill}"
+            Background="{arc:ArcDesignTokenResource SurfaceRaised}"
+            BorderThickness="1" BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
+            Padding="16,9"
+            IsHitTestVisible="False" IsVisible="{Binding HasClipboardNotice}">
+      <StackPanel Orientation="Horizontal" Spacing="8">
+        <lucide:LucideIcon Kind="Check" Size="15" />
+        <TextBlock Text="{Binding ClipboardNotice}" FontSize="12.5" VerticalAlignment="Center" />
+      </StackPanel>
+    </Border>
+
+    <!-- 返回顶部：滚动超过阈值后出现在右下角，悬浮在内容之上而不随内容滚动 -->
+    <arc:BackToTop Target="{Binding #LibraryScroll}"
+                              HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                              Margin="0,0,36,28" />
+  </Grid>
+</UserControl>

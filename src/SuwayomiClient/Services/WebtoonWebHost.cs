@@ -1,0 +1,1556 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using Suwayomi.Client.Services.Ai;
+
+namespace Suwayomi.Client.Services;
+
+/// <summary>网页渲染里的一页：原始图片地址与（尽量）已知的宽高比。</summary>
+public sealed record WebtoonWebPage(string Source, double Aspect);
+
+/// <summary>一次渲染的完整文档：当前话的全部页面，以及页面底色。</summary>
+public sealed record WebtoonWebDocument(IReadOnlyList<WebtoonWebPage> Pages, string Background);
+
+/// <summary>
+/// 网页里一个翻译气泡的最小表示：归一化矩形（0..1，原点在页面左上角）、原文、译文、类型。
+/// 用单字母属性名＋驼峰序列化，几百个气泡塞进 HTML 时体积小得多。
+/// </summary>
+public sealed record WebtoonWebBlock(double X, double Y, double W, double H, string O, string T, string K, int I = -1);
+
+/// <summary>
+/// 给内嵌 WebView 用的极简 HTTP 服务：只监听回环地址，
+/// 提供图片列表页面与逐页图片字节。
+///
+/// 为什么不用 HttpListener：它需要预先注册 URL 前缀（Windows 上要管理员权限或 netsh 授权），
+/// 而 TcpListener 监听回环上的随机端口没有任何权限要求。WebView 只认 http(s) 地址，
+/// 内联 HTML 或 file:// 都拿不到我们的图片，因此这个小服务是必要的中转。
+/// </summary>
+public sealed class WebtoonWebHost : IAsyncDisposable
+{
+    private readonly TcpListener _listener;
+    private readonly CancellationTokenSource _cts = new();
+    private WebtoonWebDocument? _document;
+    private string? _html;
+    private Task? _loop;
+    private int _port;
+
+    /// <summary>
+    /// 按文档索引存的气泡表。网页窗口只会保留视口附近的十几页节点，滚过去再滚回来
+    /// 时页面会被重建，所以译文不能只写在节点上：这里存一份，建节点时再贴回去。
+    /// 数组按需增长，只有 UI 线程写、HTTP 线程读，单个槽位是引用赋值，读到的总是完整的一页。
+    /// </summary>
+    private volatile WebtoonWebBlock[][] _translations = Array.Empty<WebtoonWebBlock[]>();
+
+    /// <summary>翻译层外观：开关、原文、气泡不透明度与字号倍率。首次排版时直接写进 HTML。</summary>
+    private bool _translationVisible = true;
+    private bool _translationOriginal;
+    private double _translationOpacity = 0.94;
+    private double _translationScale = 1.0;
+
+    /// <summary>当前要在网页底部显示的状态提示；空串表示不显示。</summary>
+    private volatile string _statusText = string.Empty;
+    private volatile bool _statusSpinner;
+
+    /// <summary>右键菜单「重新翻译 → 用其他模型重译」的候选：只存 Id 与显示名，动作回宿主再解析配置。</summary>
+    private IReadOnlyList<(string Id, string Name)> _modelChoices = Array.Empty<(string, string)>();
+
+    /// <summary>当前使用的模型配置 Id：网页据此把当前模型从候选里滤掉。</summary>
+    private string _activeModelId = string.Empty;
+
+    public WebtoonWebHost()
+    {
+        _listener = new TcpListener(IPAddress.Loopback, 0);
+    }
+
+    /// <summary>服务已经起来（端口已分配）。</summary>
+    public bool IsRunning => _loop is not null;
+
+    /// <summary>根地址，带结尾斜杠，后面可以接 <c>#p=索引</c> 直接定位到某一页。</summary>
+    public string BaseUrl => $"http://127.0.0.1:{_port}/";
+
+    /// <summary>换一份文档（切章、重新取图之后调用）。下一次请求就会用新的页面列表。</summary>
+    public void SetDocument(WebtoonWebDocument document)
+    {
+        _document = document;
+        _html = null;
+
+        // 换文档就是换一批页：旧文档的气泡绝不能按索引贴到新文档的页上。
+        _translations = Array.Empty<WebtoonWebBlock[]>();
+    }
+
+    /// <summary>当前文档里的页数：网页渲染据此判断条带里还有没有未接到末尾的页面。</summary>
+    public int DocumentPageCount => _document?.Pages.Count ?? 0;
+
+    /// <summary>
+    /// 记下某一页的气泡，供 HTML 排版时直接使用。网页已经打开时由宿主脚本把这一页
+    /// 推过去；之后节点被重建，这份表仍是它的来源。
+    /// </summary>
+    /// <summary>记下翻译层的开关与外观，网页下次排版时按它初始化；已打开的网页由宿主脚本立即改。</summary>
+    public void SetTranslationOptions(bool visible, bool showOriginal, double opacity, double scale)
+    {
+        _translationVisible = visible;
+        _translationOriginal = showOriginal;
+        _translationOpacity = Math.Clamp(opacity, 0.2, 1.0);
+        _translationScale = Math.Clamp(scale, 0.5, 2.5);
+    }
+
+    /// <summary>
+    /// 记下「重新翻译 → 用其他模型重译」的候选清单，网页下次排版时写进 HTML。
+    /// 多个模型才列出来——只剩当前这一个的话，翻出来和直接重译没区别。
+    /// </summary>
+    public void SetModelChoices(IReadOnlyList<Models.AiModelProfile> models, string? activeId)
+    {
+        var choices = new List<(string Id, string Name)>(models.Count);
+        foreach (var model in models)
+        {
+            choices.Add((model.Id, model.DisplayName));
+        }
+
+        _modelChoices = choices;
+        _activeModelId = activeId ?? string.Empty;
+    }
+
+    /// <summary>记下底部状态提示（翻译进度/结果）。网页自己是独立表面，宿主画在它上面会被盖住。</summary>
+    public void SetStatus(string? text, bool spinner)
+    {
+        _statusText = string.IsNullOrWhiteSpace(text) ? string.Empty : text.Trim();
+        _statusSpinner = spinner;
+    }
+
+    public void SetPageTranslation(int index, IReadOnlyList<WebtoonWebBlock>? blocks)
+    {
+        var count = DocumentPageCount;
+        if (index < 0 || (count > 0 && index >= count))
+        {
+            return;
+        }
+
+        var table = _translations;
+        if (index >= table.Length)
+        {
+            var grown = new WebtoonWebBlock[table.Length + 64][];
+            Array.Copy(table, grown, table.Length);
+            table = grown;
+            _translations = table;
+        }
+
+        if (blocks is { Count: > 0 })
+        {
+            var copy = new WebtoonWebBlock[blocks.Count];
+            for (var i = 0; i < blocks.Count; i++)
+            {
+                copy[i] = blocks[i];
+            }
+
+            table[index] = copy;
+        }
+        else
+        {
+            // 空槽用空数组表示「这一页没有译文」，省掉可空数组的麻烦。
+            table[index] = Array.Empty<WebtoonWebBlock>();
+        }
+    }
+
+    /// <summary>
+    /// 把新的一话页面接到文档末尾。索引继续往后排，已经显示出来的页面位置不变，
+    /// 所以读者滚到底部时画面不会被顶走。
+    /// </summary>
+    public void AppendPages(IReadOnlyList<WebtoonWebPage> pages)
+    {
+        if (_document is null || pages.Count == 0)
+        {
+            return;
+        }
+
+        var all = new List<WebtoonWebPage>(_document.Pages.Count + pages.Count);
+        all.AddRange(_document.Pages);
+        all.AddRange(pages);
+        _document = _document with { Pages = all };
+        _html = null;
+    }
+
+    /// <summary>某一页的图片字节已经交给浏览器（索引为文档索引＝条带索引）。</summary>
+    public event Action<int>? PageServed;
+
+    public Task StartAsync()
+    {
+        if (_loop is not null)
+        {
+            return Task.CompletedTask;
+        }
+
+        _listener.Start();
+        _port = ((IPEndPoint)_listener.LocalEndpoint).Port;
+        _loop = Task.Run(() => AcceptLoopAsync(_cts.Token));
+        return Task.CompletedTask;
+    }
+
+    private async Task AcceptLoopAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            TcpClient client;
+            try
+            {
+                client = await _listener.AcceptTcpClientAsync(ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            catch (ObjectDisposedException)
+            {
+                return;
+            }
+            catch (SocketException)
+            {
+                return;
+            }
+
+            _ = Task.Run(() => HandleClientAsync(client, ct), CancellationToken.None);
+        }
+    }
+
+    private async Task HandleClientAsync(TcpClient client, CancellationToken ct)
+    {
+        using var owned = client;
+        try
+        {
+            using var stream = owned.GetStream();
+            using var reader = new StreamReader(stream, Encoding.ASCII, false, 1024, leaveOpen: true);
+
+            var requestLine = await reader.ReadLineAsync(ct).ConfigureAwait(false);
+            if (string.IsNullOrWhiteSpace(requestLine))
+            {
+                return;
+            }
+
+            var parts = requestLine.Split(' ');
+            if (parts.Length < 2)
+            {
+                return;
+            }
+
+            var path = parts[1];
+            var query = string.Empty;
+            var mark = path.IndexOf('?');
+            if (mark >= 0)
+            {
+                query = path[(mark + 1)..];
+                path = path[..mark];
+            }
+
+            if (path is "/" or "/index.html")
+            {
+                var html = _html ??= BuildHtml();
+                await WriteResponseAsync(stream, 200, "OK", "text/html; charset=utf-8", Encoding.UTF8.GetBytes(html), "no-store", ct)
+                    .ConfigureAwait(false);
+                return;
+            }
+
+            if (path == "/favicon.ico")
+            {
+                await WriteResponseAsync(stream, 204, "No Content", "text/plain", Array.Empty<byte>(), "no-store", ct)
+                    .ConfigureAwait(false);
+                return;
+            }
+
+            if (path.StartsWith("/p/", StringComparison.Ordinal)
+                && int.TryParse(path[3..], out var index)
+                && _document is { } document
+                && index >= 0
+                && index < document.Pages.Count)
+            {
+                var page = document.Pages[index];
+
+                // 网页里的「重试」带一个变化的查询参数：这时先丢掉磁盘缓存再取，
+                // 否则拿到的还是上次那份坏文件。
+                if (query.Contains("r=", StringComparison.Ordinal))
+                {
+                    ImageCache.InvalidateCache(page.Source);
+                }
+
+                var bytes = await ImageCache.ReadCachedBytesAsync(page.Source, ct).ConfigureAwait(false);
+                if (bytes is null || bytes.Length == 0)
+                {
+                    await WriteResponseAsync(stream, 502, "Bad Gateway", "text/plain", Array.Empty<byte>(), "no-store", ct)
+                        .ConfigureAwait(false);
+                    return;
+                }
+
+                await WriteResponseAsync(stream, 200, "OK", ContentTypeOf(bytes), bytes, "max-age=600", ct)
+                    .ConfigureAwait(false);
+
+                // 字节已经交到浏览器手里：告诉宿主要把底部轨道这一格点亮成「已加载」。
+                PageServed?.Invoke(index);
+                return;
+            }
+
+            await WriteResponseAsync(stream, 404, "Not Found", "text/plain", Array.Empty<byte>(), "no-store", ct)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (IOException)
+        {
+        }
+        catch (Exception)
+        {
+            // 单次请求失败不能把服务带下去：浏览器会重试或显示占位。
+        }
+    }
+
+    private static async Task WriteResponseAsync(
+        NetworkStream stream,
+        int status,
+        string reason,
+        string contentType,
+        byte[] body,
+        string cacheControl,
+        CancellationToken ct)
+    {
+        var header = new StringBuilder();
+        header.Append("HTTP/1.1 ").Append(status).Append(' ').Append(reason).Append("\r\n");
+        header.Append("Content-Type: ").Append(contentType).Append("\r\n");
+        header.Append("Content-Length: ").Append(body.Length).Append("\r\n");
+        header.Append("Cache-Control: ").Append(cacheControl).Append("\r\n");
+        header.Append("Connection: close\r\n\r\n");
+
+        var head = Encoding.ASCII.GetBytes(header.ToString());
+        await stream.WriteAsync(head, ct).ConfigureAwait(false);
+        if (body.Length > 0)
+        {
+            await stream.WriteAsync(body, ct).ConfigureAwait(false);
+        }
+
+        await stream.FlushAsync(ct).ConfigureAwait(false);
+    }
+
+    private string BuildHtml()
+    {
+        var document = _document ?? new WebtoonWebDocument(Array.Empty<WebtoonWebPage>(), "#111111");
+        var builder = new StringBuilder(document.Pages.Count * 160 + 4096);
+
+        builder.Append("<!DOCTYPE html>\n<html lang=\"zh-CN\">\n<head>\n<meta charset=\"utf-8\">\n");
+        builder.Append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n");
+        builder.Append("<title>reader</title>\n<style>\n");
+        // 底色取阅读区主题色：CSS 只认 #RRGGBB / rgba()，不能直接把 Avalonia 的 #AARRGGBB 塞进来，
+        // 否则八位十六进制会被当成 #RRGGBBAA 解析，最后变成几乎全透明。
+        builder.Append("html,body{margin:0;padding:0;background:").Append(document.Background).Append(";}\n");
+        // 关掉浏览器的滚动锚定：文档里的页是随时增删的，浏览器自己按锚点补偿会和
+        // 我们写的占位块高度打架，把跳页/补页后的位置顶到别处去。
+        builder.Append("html{overflow-anchor:none;}\n");
+        builder.Append("body{display:flex;flex-direction:column;align-items:center;}\n");
+        // 虚拟加载：文档里只放视口附近的几页，其余高度用上下两个占位块顶住。
+        builder.Append("#top,#bot{flex:none;width:100%;}\n");
+        builder.Append("#view{flex:none;width:100%;max-width:920px;}\n");
+        builder.Append(".pg{position:relative;width:100%;}\n");
+        // 宽度一律铺满（相邻页左右对齐）；缩放一律交给 contain，绝不拉伸画面：
+        // 图片解码前占位用的比例可能与真图不符，contain 只会在这不到一帧的时间里
+        // 少留一点边，fill 却会把整页压扁或抻长。learnSize 拿到 naturalWidth/Height
+        // 立刻把这一页的 aspect-ratio 改成真比例，之后容器比例=图比例，contain 恰好铺满。
+        builder.Append(".pg img{display:block;width:100%;height:auto;object-fit:contain;}\n");
+        builder.Append(".pg.failed img{visibility:hidden;}\n");
+        builder.Append(".pg .retry{position:absolute;inset:0;display:none;align-items:center;justify-content:center;}\n");
+        builder.Append(".pg.failed .retry{display:flex;}\n");
+        // 翻译气泡层：气泡按归一化矩形绝对定位在页面上，观感对齐原生浮层（TranslationOverlay）。
+        // 整层不吃鼠标，只有气泡本身可点：点一下在译文与原文之间来回切换。
+        builder.Append(".pg .tr{position:absolute;inset:0;overflow:hidden;pointer-events:none;}\n");
+        builder.Append(".pg .bub{position:absolute;display:flex;align-items:center;justify-content:center;box-sizing:border-box;");
+        builder.Append("padding:4px 6px;border-radius:8px;pointer-events:auto;cursor:pointer;overflow:hidden;");
+        builder.Append("text-align:center;color:#fff;word-break:break-word;overflow-wrap:anywhere;font-weight:600;line-height:1.15;");
+        builder.Append("background:rgba(11,13,19,var(--a,0.94));border:1px solid rgba(255,255,255,0.27);");
+        builder.Append("box-shadow:inset 0 1px 0 rgba(255,255,255,0.19);}\n");
+        builder.Append(".pg .bub.k-narration{background:rgba(16,18,27,var(--a,0.94));border-color:rgba(74,222,192,0.59);}\n");
+        builder.Append(".pg .bub.k-sfx{background:rgba(24,18,26,var(--a,0.94));border-color:rgba(255,111,165,0.59);}\n");
+        builder.Append(".pg .bub.k-note{background:rgba(18,20,26,var(--a,0.94));}\n");
+        builder.Append(".pg .bub.orig{color:#c4cbdc;font-weight:400;font-style:italic;}\n");
+        // 截图翻译：框选蒙版与遮罩都画在网页里。网页是独立原生表面，
+        // 宿主那一层框选与浮层压不到它上面，只能由页面自己画。
+        builder.Append("#shotmask{position:fixed;inset:0;z-index:40;display:none;cursor:crosshair;background:rgba(0,0,0,0.42);");
+        builder.Append("pointer-events:auto;}\n");
+        builder.Append("#shotmask .hint{position:absolute;left:50%;top:18px;transform:translateX(-50%);");
+        builder.Append("padding:8px 14px;border-radius:10px;background:rgba(20,22,30,0.92);color:#c9cede;");
+        builder.Append("border:1px solid rgba(255,255,255,0.14);font:500 12.5px/1.2 -apple-system,\"Segoe UI\",\"Microsoft YaHei\",sans-serif;}\n");
+        builder.Append("#shotmask .box{position:absolute;display:none;border:1.5px solid #7c6bff;background:rgba(255,255,255,0.10);}\n");
+        // 截图遮罩层：整层不吃鼠标，气泡自己可点，右键叫出「删除/关闭」。
+        builder.Append(".pg .shot{position:absolute;inset:0;overflow:hidden;pointer-events:none;}\n");
+        builder.Append(".pg .shot .sb{position:absolute;display:flex;align-items:center;justify-content:center;box-sizing:border-box;");
+        builder.Append("padding:4px 6px;border-radius:8px;pointer-events:auto;cursor:pointer;overflow:hidden;");
+        builder.Append("text-align:center;color:#fff;word-break:break-word;overflow-wrap:anywhere;font-weight:600;line-height:1.15;");
+        // 一次框选只出一块遮罩，里面是整段译文：换行要保留，不能collapsed成一行。
+        builder.Append("white-space:pre-wrap;");
+        builder.Append("background:rgba(11,13,19,var(--a,0.94));border:1px solid rgba(124,107,255,0.72);");
+        builder.Append("box-shadow:inset 0 1px 0 rgba(255,255,255,0.19);}\n");
+        // 识别中的占位：还没有译文，别用气泡的实色底，免得读者以为已经译好了。
+        builder.Append(".pg .shot .sb.busy{border-style:dashed;background:rgba(20,22,30,0.72);");
+        builder.Append("color:#c9cede;font-weight:500;animation:shotpulse 1.4s ease-in-out infinite;}\n");
+        builder.Append("@keyframes shotpulse{0%,100%{opacity:0.62;}50%{opacity:1;}}\n");
+        // 翻译状态胶囊画在网页里：内嵌网页是一块独立的原生表面，Avalonia 的浮层压不到它上面，
+        // 状态提示只能由页面自己画，否则会被整块盖住。
+        builder.Append("#status{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);display:none;align-items:center;");
+        builder.Append("gap:9px;max-width:520px;padding:9px 14px;border-radius:12px;background:rgba(20,22,30,0.92);");
+        builder.Append("border:1px solid rgba(255,255,255,0.14);color:#c9cede;z-index:9;pointer-events:none;");
+        builder.Append("box-shadow:0 10px 30px rgba(0,0,0,0.45);");
+        builder.Append("font:500 12.5px/1.35 -apple-system,\"Segoe UI\",\"Microsoft YaHei\",sans-serif;}\n");
+        builder.Append("#status.on{display:flex;}\n");
+        builder.Append("#status .sp{flex:none;width:12px;height:12px;border-radius:50%;border:2px solid rgba(124,107,255,0.35);");
+        builder.Append("border-top-color:#7c6bff;animation:spin 0.9s linear infinite;}\n");
+        builder.Append("@keyframes spin{to{transform:rotate(360deg);}}\n");
+        // 终止按钮：胶囊本身 pointer-events:none，只有这枚按钮接鼠标。
+        builder.Append("#status .tx{flex:none;}\n");
+        builder.Append("#status .stop{pointer-events:auto;flex:none;height:20px;padding:0 9px;border-radius:999px;");
+        builder.Append("border:1px solid rgba(255,255,255,0.22);background:rgba(255,255,255,0.09);color:#e6e9f2;");
+        builder.Append("font-family:inherit;font-size:11.5px;font-weight:600;line-height:1;cursor:pointer;}\n");
+        builder.Append("#status .stop:hover{background:rgba(255,255,255,0.18);}\n");
+        // 结果提示（成功/失败）也必须画在网页里：宿主右下角的 Arc Toast 落在网页区域上方，
+        // 会被这块独立的原生表面整块盖住，读者只听见操作完成却看不见任何提示。
+        builder.Append("#toast{position:fixed;left:50%;top:74px;transform:translateX(-50%);display:none;");
+        builder.Append("box-sizing:border-box;max-width:min(560px,82vw);padding:10px 16px;border-radius:12px;");
+        builder.Append("background:rgba(20,22,30,0.96);border:1px solid rgba(124,107,255,0.5);color:#e6e9f2;z-index:44;");
+        builder.Append("text-align:center;pointer-events:none;box-shadow:0 12px 30px rgba(0,0,0,0.5);");
+        builder.Append("font:500 12.5px/1.45 -apple-system,\"Segoe UI\",\"Microsoft YaHei\",sans-serif;}\n");
+        builder.Append("#toast.on{display:block;}\n");
+        builder.Append("#toast.err{border-color:rgba(255,107,129,0.65);color:#ffd7dd;}\n");
+        // 翻译气泡的右键菜单：网页是独立的原生表面，Avalonia 的 MenuSurface 会整块被它盖住，
+        // 所以菜单这一层也由页面自己画，选中后再把动作发回宿主。
+        builder.Append("#menu,#menusub{position:fixed;z-index:30;display:none;min-width:168px;padding:6px;border-radius:12px;");
+        // 不透明：半透明会把气泡的文字透上来，和菜单行叠在一起看不清。
+        builder.Append("background:#1d1f28;border:1px solid rgba(255,255,255,0.14);");
+        builder.Append("box-shadow:0 16px 40px rgba(0,0,0,0.55);color:#e8ebf3;");
+        builder.Append("font:500 13px/1.2 -apple-system,\"Segoe UI\",\"Microsoft YaHei\",sans-serif;}\n");
+        builder.Append("#menu .mi,#menusub .mi{padding:8px 10px;border-radius:8px;white-space:nowrap;cursor:default;}\n");
+        builder.Append("#menu .mi:hover,#menusub .mi:hover{background:rgba(255,255,255,0.09);}\n");
+        builder.Append("#menu .sep,#menusub .sep{height:1px;margin:4px 6px;background:rgba(255,255,255,0.12);}\n");
+        builder.Append("#menu .danger{color:#ff9a9a;}\n");
+        builder.Append("#menu .sub::after{content:\"\\203A\";float:right;margin-left:18px;opacity:0.6;}\n");
+        builder.Append(".pg .retry button{display:flex;align-items:center;gap:8px;padding:9px 16px;border-radius:999px;");
+        builder.Append("border:1px solid rgba(255,255,255,0.25);background:rgba(0,0,0,0.55);color:#f2f2f2;");
+        builder.Append("font:500 13px/1 -apple-system,\"Segoe UI\",\"Microsoft YaHei\",sans-serif;cursor:pointer;}\n");
+        builder.Append(".pg .retry button:hover{background:rgba(0,0,0,0.72);}\n");
+        // 滚动条跟 Arc 的胶囊滑块对齐：细、半透明、无轨道底色，浅色深色底都能看清。
+        builder.Append("::-webkit-scrollbar{width:6px;height:6px;}\n");
+        builder.Append("::-webkit-scrollbar-track{background:transparent;}\n");
+        builder.Append("::-webkit-scrollbar-thumb{background:rgba(128,128,140,0.55);border-radius:3px;}\n");
+        builder.Append("::-webkit-scrollbar-thumb:hover{background:rgba(128,128,140,0.8);}\n");
+        builder.Append("</style>\n</head>\n<body>\n");
+
+        builder.Append("<div id=\"top\"></div>\n<div id=\"view\"></div>\n<div id=\"bot\"></div>\n");
+        // 状态胶囊的初始内容直接写进 HTML：翻译可能在上一次导航就已经开始了，
+        // 重新排版时不能让它先白一下再出现。
+        var status = _statusText;
+        builder.Append("<div id=\"status\"");
+        if (!string.IsNullOrEmpty(status))
+        {
+            builder.Append(" class=\"on\"");
+        }
+
+        builder.Append("><div class=\"sp\"");
+        if (!_statusSpinner)
+        {
+            builder.Append(" style=\"display:none\"");
+        }
+
+        builder.Append("></div><span class=\"tx\">").Append(System.Net.WebUtility.HtmlEncode(status)).Append("</span>");
+        // 翻译中才显示「停止」：整话翻译时读者能自己掐掉。
+        builder.Append("<button class=\"stop\" type=\"button\" title=\"停止翻译\"");
+        if (!_statusSpinner)
+        {
+            builder.Append(" style=\"display:none\"");
+        }
+
+        builder.Append(">停止</button></div>\n");
+
+        // 结果提示的空壳：文本由宿主调 __toast 填，几秒后自己收起。
+        builder.Append("<div id=\"toast\"></div>\n");
+
+        // 气泡右键菜单的承载层：菜单与它的子菜单各一块，位置由脚本按指针坐标给出。
+        builder.Append("<div id=\"menu\"></div>\n<div id=\"menusub\"></div>\n");
+
+        // 截图翻译的框选蒙版：平时 display:none，按下「截图翻译」时由宿主叫出来。
+        builder.Append("<div id=\"shotmask\"><div class=\"hint\">拖动框选要翻译的区域 · 右键或 Esc 取消</div>");
+        builder.Append("<div class=\"box\"></div></div>\n");
+
+        // 重译子菜单列的是原文语言（不是译文语言），与设置页共用同一份清单。
+        builder.Append("<script>window.__slangs=")
+            .Append(JsonSerializer.Serialize(Models.AiSettings.RetranslateSourceLanguages))
+            .Append(";</script>\n");
+
+        // 「重新翻译 → 用其他模型重译」的候选清单：与语言清单一起进页面，动作回宿主再解析。
+        builder.Append("<script>window.__models=[");
+        for (var i = 0; i < _modelChoices.Count; i++)
+        {
+            if (i > 0)
+            {
+                builder.Append(',');
+            }
+
+            var choice = _modelChoices[i];
+            builder.Append("{\"id\":").Append(JsonSerializer.Serialize(choice.Id))
+                .Append(",\"name\":").Append(JsonSerializer.Serialize(choice.Name))
+                .Append('}');
+        }
+
+        builder.Append("];window.__actmodel=")
+            .Append(JsonSerializer.Serialize(_activeModelId))
+            .Append(";</script>\n");
+
+        // 翻译层开关与外观：三层开关跟原生浮层一一对应，首次排版就按当前设置画。
+        builder.Append("<script>window.__trOn=").Append(_translationVisible ? "true" : "false")
+            .Append(";window.__trOrig=").Append(_translationOriginal ? "true" : "false")
+            .Append(";window.__trOpacity=").Append(Num(_translationOpacity))
+            .Append(";window.__trScale=").Append(Num(_translationScale))
+            .Append(";</script>\n");
+
+        // 页表交给脚本：只带宽高比，图片地址就是文档索引 /p/{i}。
+        builder.Append("<script>window.__pages=[");
+        for (var i = 0; i < document.Pages.Count; i++)
+        {
+            var aspect = document.Pages[i].Aspect > 0.01 ? document.Pages[i].Aspect : 0.695;
+            if (i > 0)
+            {
+                builder.Append(',');
+            }
+
+            builder.Append("{\"a\":").Append(aspect.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture)).Append('}');
+        }
+
+        builder.Append("];</script>\n");
+
+        // 气泡表同样先交给脚本：网页要重建节点（滚出去再滚回来）时从这里取。
+        var table = _translations;
+        builder.Append("<script>window.__tr=[");
+        for (var i = 0; i < table.Length; i++)
+        {
+            if (i > 0)
+            {
+                builder.Append(',');
+            }
+
+            builder.Append(BlocksJson(table[i]));
+        }
+
+        builder.Append("];</script>\n");
+
+        builder.Append(HtmlScript);
+        builder.Append("</body>\n</html>\n");
+        return builder.ToString();
+    }
+
+    private const string HtmlScript = """
+<script>
+(function () {
+  var MAXW = 920;
+  var list = [];            // 每页 {a: 宽高比}
+  var cum = [0];            // cum[i] = 前 i 页的累计高度
+  var W = 0;                // 页面宽度（px）
+  var winStart = 0, winEnd = -1;   // 文档里当前放着哪一段页
+  var MAXNODES = 16;        // 文档里最多留多少页的节点
+  var last = -1, lastFrac = -1;
+  var raf = 0, endAt = 0, lastRender = 0;
+
+  // 翻译层：TR[i] 是第 i 页的气泡表（来自 window.__tr），窗口里的节点重建时从这里恢复。
+  var TR = window.__tr || [];
+  window.__tr = null;
+  var trOn = window.__trOn !== false;
+  window.__trOn = null;
+  var trOrig = window.__trOrig === true;
+  window.__trOrig = null;
+  var trOpacity = typeof window.__trOpacity === 'number' ? window.__trOpacity : 0.94;
+  window.__trOpacity = null;
+  var trScale = typeof window.__trScale === 'number' ? window.__trScale : 1;
+  window.__trScale = null;
+
+  var topEl = document.getElementById('top');
+  var botEl = document.getElementById('bot');
+  var viewEl = document.getElementById('view');
+  var rootEl = document.scrollingElement || document.documentElement;
+
+  function send(p) {
+    try {
+      if (typeof invokeCSharpAction === 'function') { invokeCSharpAction(JSON.stringify(p)); }
+    } catch (e) { }
+  }
+
+  function ratio(i) { return list[i].a > 0.01 ? list[i].a : 0.695; }
+  function heightOf(i) { return W / ratio(i); }
+  function totalHeight() { return cum[list.length] || 0; }
+
+  function recompute() {
+    cum = new Array(list.length + 1);
+    cum[0] = 0;
+    for (var i = 0; i < list.length; i++) { cum[i + 1] = cum[i] + heightOf(i); }
+  }
+
+  // 二分找「视口顶部落在哪一页」。
+  function indexAt(y) {
+    if (!list.length) { return 0; }
+    var lo = 0, hi = list.length - 1, ans = 0;
+    while (lo <= hi) {
+      var mid = (lo + hi) >> 1;
+      if (cum[mid] <= y + 1) { ans = mid; lo = mid + 1; } else { hi = mid - 1; }
+    }
+    return Math.min(ans, list.length - 1);
+  }
+
+  function makePage(k) {
+    var box = document.createElement('div');
+    box.className = 'pg';
+    box.dataset.i = String(k);
+
+    var img = document.createElement('img');
+    img.loading = 'eager';
+    img.style.aspectRatio = String(ratio(k));
+    img.setAttribute('data-src', '/p/' + k);
+    img.src = '/p/' + k;
+    img.alt = '第 ' + (k + 1) + ' 页';
+
+    // 每一页的补试状态放在页节点上：节点被窗口裁掉时一起丢掉，重建时从零开始。
+    // MAXTRY 是「默认重试 3 次」，之后每次重新滚回视口再补一次（见 armRevisit）。
+    var MAXTRY = 3;
+    box.__tries = 0;
+    box.__revisit = true;
+
+    function load(v) {
+      img.src = '/p/' + k + (v ? '?r=' + Date.now() : '');
+    }
+
+    function fail() {
+      box.classList.add('failed');
+      send({ t: 'fail', i: k });
+    }
+
+    img.addEventListener('error', function () {
+      if (box.__tries < MAXTRY) {
+        // 自动补试：读者看到的是「还在加载」，不是「坏了，得我自己点一下」。
+        // 退避与宿主侧一致（300/900/1800ms），偶发的 5xx 往往一两秒就过去了。
+        var wait = [300, 900, 1800][Math.min(box.__tries, 2)];
+        box.__tries++;
+        setTimeout(function () { load(true); }, wait);
+        return;
+      }
+      fail();
+    });
+
+    img.addEventListener('load', function () {
+      box.__tries = 0;
+      box.__revisit = true;
+      box.classList.remove('failed');
+      learnSize(k, img);
+      // 补试成功之后要把宿主的失败标记撤掉：否则重试按钮和底部轨道会一直挂着
+      // 「这一页坏了」，而画面上其实已经好了。
+      send({ t: 'ok', i: k });
+    });
+
+    var retry = document.createElement('div');
+    retry.className = 'retry';
+    var button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = '重新加载这一页';
+    button.addEventListener('click', function () {
+      box.classList.remove('failed');
+      box.__tries = 0;
+      box.__revisit = true;
+      load(true);
+      send({ t: 'retry', i: k });
+    });
+    retry.appendChild(button);
+
+    box.appendChild(img);
+    box.appendChild(retry);
+    box.appendChild(makeTr(k));
+    box.appendChild(makeShot(k));
+    return box;
+  }
+
+  // 失败过的页重新进入视口时再补一次：读者滚走又滚回来，源站那次抖动多半过去了。
+  // 每个页面每次可见期间只补一次（__revisit 在成功后重置），停在同一屏不会反复重发。
+  function armRevisit(s, e) {
+    for (var k = Math.max(0, s); k <= e; k++) {
+      var box = viewEl.children[k - winStart];
+      if (!box || !box.classList || !box.classList.contains('failed')) { continue; }
+      if (!box.__revisit) { continue; }
+      box.__revisit = false;
+      var img = box.querySelector('img');
+      if (img) { img.src = '/p/' + k + '?r=' + Date.now(); }
+    }
+  }
+
+  // 视口里当前真正看得见的那几页：失败页回到这里就补一次。
+  function revisitViewport() {
+    if (!list.length) { return; }
+    var top = indexAt(rootEl.scrollTop);
+    var bottom = indexAt(rootEl.scrollTop + rootEl.clientHeight);
+    armRevisit(top, Math.min(bottom, list.length - 1));
+  }
+
+
+  // 一页的翻译气泡层：气泡按归一化矩形定位，字号随气泡高度自适应。
+  function makeTr(k) {
+    var layer = document.createElement('div');
+    layer.className = 'tr';
+    if (!trOn) { layer.style.display = 'none'; }
+    var blocks = TR[k];
+    if (blocks && blocks.length) {
+      for (var b = 0; b < blocks.length; b++) {
+        layer.appendChild(makeBubble(blocks[b], b, k));
+      }
+    }
+    return layer;
+  }
+
+  // 一个气泡：位置用百分比，所以页面一变高变矮，气泡跟着图一起缩放，不必重算。
+  // 点一下在译文与原文之间切换；'alt' 是这一枚自己翻过来的状态，'orig' 只负责斜体样式。
+  // 右键弹出菜单（重新翻译为某语言 / 删除这一页遮罩），动作发回宿主执行。
+  function makeBubble(blk, index, k) {
+    var el = document.createElement('div');
+    el.className = 'bub' + (blk.k && blk.k !== 'speech' ? ' k-' + blk.k : '');
+    el.dataset.o = blk.o || '';
+    el.dataset.t = blk.t || '';
+    el.dataset.idx = String(index);
+    // 删除遮罩时要用宿主译文里的真实下标：气泡数组可能因为空文本被筛过，不能拿显示序号顶替。
+    el.dataset.bi = String(blk.i === undefined ? index : blk.i);
+
+    el.style.left = (blk.x * 100) + '%';
+    el.style.top = (blk.y * 100) + '%';
+    el.style.width = Math.max(2, blk.w * 100) + '%';
+    el.style.height = Math.max(2, blk.h * 100) + '%';
+    el.style.setProperty('--a', String(trOpacity));
+
+    paintBubble(el);
+    el.addEventListener('click', function (e) {
+      el.classList.toggle('alt');
+      paintBubble(el);
+      e.stopPropagation();
+    });
+    el.addEventListener('contextmenu', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      openMenu(k, e.clientX, e.clientY, Number(el.dataset.bi));
+    });
+    return el;
+  }
+
+  // ── 截图翻译 ────────────────────────────────────────────────
+  // 框选与气泡都由网页自己画：内嵌网页是独立原生表面，宿主的框选层与浮层会被整块盖住。
+  // 框选完成的矩形发回宿主裁图送 OCR，宿主译好后调 __shotSet 把气泡推回来。
+  var SHOT = window.__shot || [];
+  // 每块遮罩落在哪一页、页面内的归一化矩形：框选时算一次，之后只等宿主把译文推回来。
+  var SHOTMAP = {};
+  var shotMask = document.getElementById('shotmask');
+  var shotBox = shotMask ? shotMask.querySelector('.box') : null;
+  var shotFrom = null;
+
+  window.__shotStart = function () {
+    if (!shotMask) { return; }
+    shotFrom = null;
+    if (shotBox) { shotBox.style.display = 'none'; }
+    shotMask.style.display = 'block';
+  };
+
+  function shotEnd() {
+    if (shotMask) { shotMask.style.display = 'none'; }
+    shotFrom = null;
+    if (shotBox) { shotBox.style.display = 'none'; }
+  }
+  window.__shotCancel = shotEnd;
+
+  // 宿主把译文推回来：只带编号与气泡，位置是框选时网页自己记下的那一块。
+  // 气泡在原图里的归一化矩形 = 框选矩形 + 块在框内的相对位置。
+  // 还没译好的那些块先摆一个「正在识别文字…」的占位，别让读者对着空页面等。
+  window.__shotSet = function (arr) {
+    SHOT = [];
+    var pending = [];
+    var items = arr || [];
+    for (var n = 0; n < items.length; n++) {
+      var item = items[n];
+      var where = SHOTMAP[item.id];
+      if (!where) { continue; }
+      var blocks = item.b || [];
+      if (!blocks.length) { pending.push(item.id); continue; }
+      // 一次框选只出一块遮罩：块只用来拼整段文字，位置统一用框选矩形。
+      var translated = [];
+      var original = [];
+      for (var m = 0; m < blocks.length; m++) {
+        var b = blocks[m];
+        var t = (b.t || b.o || '').trim();
+        var o = (b.o || '').trim();
+        if (t) { translated.push(t); }
+        if (o) { original.push(o); }
+      }
+      SHOT.push({
+        id: item.id,
+        page: where.page,
+        x: where.x,
+        y: where.y,
+        w: where.w,
+        h: where.h,
+        o: original.join(String.fromCharCode(10)),
+        t: translated.join(String.fromCharCode(10))
+      });
+    }
+    var pages = viewEl.querySelectorAll('.pg');
+    for (var i = 0; i < pages.length; i++) {
+      var k = Number(pages[i].dataset.i);
+      var old = pages[i].querySelector('.shot');
+      if (old) { pages[i].removeChild(old); }
+      pages[i].appendChild(makeShot(k));
+    }
+    for (var p = 0; p < pending.length; p++) { showShotPlaceholder(pending[p]); }
+    fitShotBubbles();
+  };
+
+  window.__shotDrop = function (id) {
+    delete SHOTMAP[id];
+    SHOT = SHOT.filter(function (s) { return s.id !== id; });
+    var pages = viewEl.querySelectorAll('.pg');
+    for (var i = 0; i < pages.length; i++) {
+      var k = Number(pages[i].dataset.i);
+      var old = pages[i].querySelector('.shot');
+      if (old) { pages[i].removeChild(old); }
+      pages[i].appendChild(makeShot(k));
+    }
+    fitShotBubbles();
+  };
+
+  // 视口坐标 → 所在页 + 页面内归一化矩形。跨页的框按顶边所在的那一页算。
+  function shotPageOf(x, y) {
+    var pg = viewEl.querySelectorAll('.pg');
+    for (var n = 0; n < pg.length; n++) {
+      var r = pg[n].getBoundingClientRect();
+      if (y >= r.top && y <= r.bottom && r.width > 1 && r.height > 1) {
+        return {
+          page: Number(pg[n].dataset.i),
+          box: r
+        };
+      }
+    }
+    return null;
+  }
+
+  var shotKey = 0;
+
+  // 框完立刻在这一块上放个「识别中」的占位，别让读者对着空页面等：
+  // 宿主那边的 OCR 与翻译要几百毫秒到几秒，没有占位就看不出框选生效了。
+  function showShotPlaceholder(id) {
+    var where = SHOTMAP[id];
+    if (!where) { return; }
+    var page = viewEl.querySelector('.pg[data-i="' + where.page + '"]');
+    if (!page) { return; }
+    var layer = page.querySelector('.shot');
+    if (!layer) {
+      layer = document.createElement('div');
+      layer.className = 'shot';
+      page.appendChild(layer);
+    }
+    var el = document.createElement('div');
+    el.className = 'sb busy';
+    el.dataset.id = String(id);
+    el.style.left = (where.x * 100) + '%';
+    el.style.top = (where.y * 100) + '%';
+    el.style.width = Math.max(2, where.w * 100) + '%';
+    el.style.height = Math.max(2, where.h * 100) + '%';
+    el.textContent = '正在识别文字…';
+    layer.appendChild(el);
+    fitShotBubbles();
+  }
+
+  // 一页的截图遮罩层：与翻译层同构，只是区块来自截图 OCR 的归一化坐标。
+  function makeShot(k) {
+    var layer = document.createElement('div');
+    layer.className = 'shot';
+    for (var n = 0; n < SHOT.length; n++) {
+      var item = SHOT[n];
+      if (!item || item.page !== k) { continue; }
+      layer.appendChild(makeShotBubble(item));
+    }
+    return layer;
+  }
+
+  function makeShotBubble(item) {
+    var el = document.createElement('div');
+    el.className = 'sb';
+    el.dataset.id = String(item.id);
+    el.dataset.o = item.o || '';
+    el.dataset.t = item.t || '';
+    el.style.left = (item.x * 100) + '%';
+    el.style.top = (item.y * 100) + '%';
+    el.style.width = Math.max(2, item.w * 100) + '%';
+    el.style.height = Math.max(2, item.h * 100) + '%';
+    el.style.setProperty('--a', String(trOpacity));
+    el.textContent = item.t || item.o || '';
+    el.addEventListener('click', function (e) {
+      el.classList.toggle('alt');
+      var alt = trOrig || el.classList.contains('alt');
+      el.textContent = alt ? (el.dataset.o || el.dataset.t) : (el.dataset.t || el.dataset.o);
+      e.stopPropagation();
+    });
+    el.addEventListener('contextmenu', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      openShotMenu(Number(el.dataset.id), e.clientX, e.clientY);
+    });
+    return el;
+  }
+
+  function fitShotBubbles() {
+    var bubbles = viewEl.querySelectorAll('.sb');
+    for (var n = 0; n < bubbles.length; n++) {
+      var el = bubbles[n];
+      var h = el.clientHeight;
+      var w = el.clientWidth;
+      if (h < 4 || w < 4) { continue; }
+      var size = Math.min(Math.max(h * 0.36, 9), 30) * trScale;
+      size = Math.min(size, w * 0.42);
+      el.style.fontSize = size + 'px';
+    }
+  }
+
+  function openShotMenu(id, x, y) {
+    if (!menuEl || !subEl) { return; }
+    menuPage = -1;
+    menuEl.textContent = '';
+    subEl.textContent = '';
+
+    // 与页面遮罩的右键菜单保持完全一致：重新翻译（选源语言）+ 删除这个遮罩。
+    // 两套菜单长得一样是刻意的——读者不该因为遮罩来源不同而记两套操作。
+    var re = menuRow('重新翻译', 'sub');
+    re.addEventListener('mouseenter', function () {
+      var r = re.getBoundingClientRect();
+      subEl.style.left = (r.right + 4) + 'px';
+      subEl.style.top = r.top + 'px';
+      subEl.style.display = 'block';
+      // 子菜单伸出右侧时改到左边，免得跑出视口。
+      var sw = subEl.offsetWidth;
+      if (r.right + 4 + sw > window.innerWidth - 8) {
+        subEl.style.left = Math.max(8, r.left - sw - 4) + 'px';
+      }
+      subEl.style.top = Math.max(8, Math.min(r.top, window.innerHeight - subEl.offsetHeight - 8)) + 'px';
+    });
+    menuEl.appendChild(re);
+
+    var langs = window.__slangs || [];
+    for (var n = 0; n < langs.length; n++) {
+      var row = menuRow(langs[n]);
+      row.addEventListener('click', (function (lang) {
+        return function (e) {
+          e.stopPropagation();
+          hideMenu();
+          send({ t: 'shotAction', a: 'lang:' + lang, id: id });
+        };
+      })(langs[n]));
+      subEl.appendChild(row);
+    }
+
+    appendModelRows(subEl, function (a) { send({ t: 'shotAction', a: a, id: id }); });
+
+    var sep = document.createElement('div');
+    sep.className = 'sep';
+    menuEl.appendChild(sep);
+
+    var del = menuRow('删除这个遮罩', 'danger');
+    del.addEventListener('click', function (e) {
+      e.stopPropagation();
+      hideMenu();
+      send({ t: 'shotAction', a: 'delete', id: id });
+    });
+    menuEl.appendChild(del);
+
+    subEl.style.display = 'none';
+    placeMenu(menuEl, x, y);
+  }
+
+  if (shotMask) {
+    // 拖拽框选：蒙版盖住整个视口，拖出的矩形按视口 DIP 报回宿主。
+    shotMask.addEventListener('pointerdown', function (e) {
+      if (e.button !== 0) { return; }
+      shotFrom = { x: e.clientX, y: e.clientY };
+      if (shotBox) {
+        shotBox.style.display = 'block';
+        shotBox.style.left = e.clientX + 'px';
+        shotBox.style.top = e.clientY + 'px';
+        shotBox.style.width = '0px';
+        shotBox.style.height = '0px';
+      }
+      e.preventDefault();
+      e.stopPropagation();
+    });
+    shotMask.addEventListener('pointermove', function (e) {
+      if (!shotFrom || !shotBox) { return; }
+      var x = Math.min(shotFrom.x, e.clientX);
+      var y = Math.min(shotFrom.y, e.clientY);
+      shotBox.style.left = x + 'px';
+      shotBox.style.top = y + 'px';
+      shotBox.style.width = Math.abs(e.clientX - shotFrom.x) + 'px';
+      shotBox.style.height = Math.abs(e.clientY - shotFrom.y) + 'px';
+    });
+    shotMask.addEventListener('pointerup', function (e) {
+      if (!shotFrom) { return; }
+      var x = Math.min(shotFrom.x, e.clientX);
+      var y = Math.min(shotFrom.y, e.clientY);
+      var w = Math.abs(e.clientX - shotFrom.x);
+      var h = Math.abs(e.clientY - shotFrom.y);
+      var started = !!shotFrom;
+      shotFrom = null;
+      if (shotBox) { shotBox.style.display = 'none'; }
+      if (!started || w < 12 || h < 12) { return; }
+      shotMask.style.display = 'none';
+      // clientX/Y 是相对视口的 CSS 像素，正是宿主需要的阅读区 DIP 坐标。
+      var where = shotPageOf(x + w / 2, y + h / 2);
+      var key = where ? (++shotKey) : 0;
+      if (where) {
+        // 记下这一块属于哪一页、在页面里是哪个归一化矩形：之后宿主只推译文，
+        // 位置由网页自己按页面坐标画，自然跟着网页一起滚。
+        SHOTMAP[key] = {
+          page: where.page,
+          x: (x - where.box.left) / where.box.width,
+          y: (y - where.box.top) / where.box.height,
+          w: w / where.box.width,
+          h: h / where.box.height
+        };
+        showShotPlaceholder(key);
+      }
+      send({ t: 'shot', x: x, y: y, w: w, h: h, id: key, page: where ? where.page : -1 });
+
+      // 蒙版只是框选用的：框完立刻撤掉，译文气泡稍后由宿主推回来。
+      shotEnd();
+    });
+    // 右键或 Esc 取消这一轮框选，之前译好的遮罩继续留着。
+    shotMask.addEventListener('contextmenu', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      shotEnd();
+      send({ t: 'shotCancel' });
+    });
+    document.addEventListener('keydown', function (e) {
+      if (shotMask.style.display === 'block') {
+        if (e.key === 'Escape') {
+          e.stopPropagation();
+          shotEnd();
+          send({ t: 'shotCancel' });
+        }
+        return;
+      }
+    }, true);
+  }
+
+  // 气泡右键菜单 ─────────────────────────────────────────────
+  // 内嵌网页是一块独立的原生表面，Avalonia 的菜单压不到它上面，所以菜单由页面自绘；
+  // 选中「重新翻译为…」或「删除这一页遮罩」后把动作连同页号发回宿主。
+  var menuEl = document.getElementById('menu');
+  var subEl = document.getElementById('menusub');
+  var menuPage = -1;
+
+  function hideMenu() {
+    if (menuEl) { menuEl.style.display = 'none'; }
+    if (subEl) { subEl.style.display = 'none'; }
+    menuPage = -1;
+  }
+
+  function menuRow(text, extra) {
+    var row = document.createElement('div');
+    row.className = 'mi' + (extra ? ' ' + extra : '');
+    row.textContent = text;
+    return row;
+  }
+
+  // 「重新翻译」子菜单里的模型选择：当前使用的那份不列，选中后这次重译临时换模型。
+  function appendModelRows(subEl, sendAction) {
+    var models = window.__models || [];
+    var active = window.__actmodel || '';
+    var shown = 0;
+    for (var n = 0; n < models.length; n++) {
+      var m = models[n];
+      if (!m || m.id === active) { continue; }
+      if (shown === 0) {
+        var sep = document.createElement('div');
+        sep.className = 'sep';
+        subEl.appendChild(sep);
+      }
+      var row = menuRow('用「' + m.name + '」重译');
+      row.addEventListener('click', (function (id) {
+        return function (e) {
+          e.stopPropagation();
+          hideMenu();
+          sendAction('model:' + id);
+        };
+      })(m.id));
+      subEl.appendChild(row);
+      shown++;
+    }
+  }
+
+  // 页号在绑定时就记下来：window 上的捕获监听先一步收起菜单并把 menuPage 清掉，
+  // 等到行自己的 click 执行时再去读就已经是 -1 了。
+  function bindAction(row, action, k, bi) {
+    row.addEventListener('click', function (e) {
+      e.stopPropagation();
+      hideMenu();
+      send({ t: 'action', i: k, b: bi, a: action });
+    });
+  }
+
+  function placeMenu(el, x, y) {
+    el.style.display = 'block';
+    var w = el.offsetWidth;
+    var h = el.offsetHeight;
+    el.style.left = Math.max(8, Math.min(x, window.innerWidth - w - 8)) + 'px';
+    el.style.top = Math.max(8, Math.min(y, window.innerHeight - h - 8)) + 'px';
+  }
+
+  function openMenu(k, x, y, bi) {
+    if (!menuEl || !subEl) { return; }
+    menuPage = k;
+    menuEl.textContent = '';
+    subEl.textContent = '';
+
+    var re = menuRow('重新翻译', 'sub');
+    re.addEventListener('mouseenter', function () {
+      var r = re.getBoundingClientRect();
+      subEl.style.left = (r.right + 4) + 'px';
+      subEl.style.top = r.top + 'px';
+      subEl.style.display = 'block';
+      // 子菜单伸出右侧时改到左边，免得跑出视口。
+      var sw = subEl.offsetWidth;
+      if (r.right + 4 + sw > window.innerWidth - 8) {
+        subEl.style.left = Math.max(8, r.left - sw - 4) + 'px';
+      }
+      subEl.style.top = Math.max(8, Math.min(r.top, window.innerHeight - subEl.offsetHeight - 8)) + 'px';
+    });
+    menuEl.appendChild(re);
+
+    var langs = window.__slangs || [];
+    for (var n = 0; n < langs.length; n++) {
+      var row = menuRow(langs[n]);
+      bindAction(row, 'lang:' + langs[n], k, bi);
+      subEl.appendChild(row);
+    }
+
+    appendModelRows(subEl, function (a) { send({ t: 'action', i: k, b: bi, a: a }); });
+
+    var sep = document.createElement('div');
+    sep.className = 'sep';
+    menuEl.appendChild(sep);
+
+    var del = menuRow('删除这个遮罩', 'danger');
+    bindAction(del, 'delete', k, bi);
+    menuEl.appendChild(del);
+
+    subEl.style.display = 'none';
+    placeMenu(menuEl, x, y);
+  }
+
+  // 点别处、滚动、缩放、按 Esc 都收起菜单，避免它留在画面上挡字。
+  window.addEventListener('click', hideMenu, true);
+  window.addEventListener('scroll', hideMenu, true);
+  window.addEventListener('resize', hideMenu);
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') { hideMenu(); }
+  });
+
+  // 按当前开关画出气泡里的文字：全局「显示原文」或这一枚自己翻过，就显示原文。
+  function paintBubble(el) {
+    var alt = trOrig || el.classList.contains('alt');
+    var text = alt ? (el.dataset.o || el.dataset.t) : (el.dataset.t || el.dataset.o);
+    el.textContent = text;
+    if (alt) { el.classList.add('orig'); } else { el.classList.remove('orig'); }
+  }
+
+  // 气泡字号：按气泡高度取一个与原生浮层接近的比例，再受宽度约束，
+  // 宁可小一点也不让它溢出到气泡外面。
+  function fitBubbles() {
+    var bubbles = viewEl.querySelectorAll('.bub');
+    for (var n = 0; n < bubbles.length; n++) {
+      var el = bubbles[n];
+      var h = el.clientHeight;
+      var w = el.clientWidth;
+      if (h < 4 || w < 4) { continue; }
+      var size = Math.min(Math.max(h * 0.36, 9), 30) * trScale;
+      size = Math.min(size, w * 0.42);
+      el.style.fontSize = size + 'px';
+    }
+  }
+
+  // 图片落地：比例和预留的不一致时改正这一页、同时把视口上方的高度变化补进滚动位置，
+  // 否则读者正在看的那一页会被顶走。这里只改样式不动 DOM，避免重建节点造成闪烁。
+  function learnSize(k, img) {
+    if (!img.naturalWidth || !img.naturalHeight) { return; }
+    var a = img.naturalWidth / img.naturalHeight;
+    if (a > 0.01 && Math.abs(a - ratio(k)) > 0.002) {
+      var y = rootEl.scrollTop;
+      var before = indexAt(y);
+      var oldH = heightOf(k);
+      list[k].a = a;
+      recompute();
+      img.style.aspectRatio = String(a);
+      // 只有改动发生在视口上方（严格在视口顶部那一页之前）才需要补位置：
+      // 顶部那一页自己变高变矮不影响它自己的起点。
+      if (k < before) { rootEl.scrollTop = y + (heightOf(k) - oldH); }
+      updateSpacers();
+    }
+    send({ t: 'size', i: k, w: img.naturalWidth, h: img.naturalHeight });
+    queue();
+  }
+
+  function updateSpacers() {
+    if (!list.length) {
+      topEl.style.height = '0px';
+      botEl.style.height = '0px';
+      return;
+    }
+    topEl.style.height = (cum[winStart] || 0) + 'px';
+    botEl.style.height = Math.max(0, totalHeight() - cum[winEnd + 1]) + 'px';
+  }
+
+  // 整段换掉文档里的页：跳页、换文档、尺寸变化时用。
+  function resetWindow(s, e) {
+    var keepY = rootEl.scrollTop;
+    viewEl.textContent = '';
+    winStart = s;
+    winEnd = e;
+    var frag = document.createDocumentFragment();
+    for (var k = s; k <= e; k++) { frag.appendChild(makePage(k)); }
+    viewEl.appendChild(frag);
+    updateSpacers();
+    // 换节点的这段时间文档总高会短暂变矮，浏览器会把滚动位置夹小；改完立刻放回去。
+    if (rootEl.scrollTop !== keepY) { rootEl.scrollTop = keepY; }
+    lastRender = Date.now();
+    fitBubbles();
+  }
+
+  // 只把视口附近的页放进文档，其余高度交给上下两个占位块顶住。
+  function render(force) {
+    if (!list.length) {
+      viewEl.textContent = '';
+      winStart = 0;
+      winEnd = -1;
+      updateSpacers();
+      return;
+    }
+
+    var i = indexAt(rootEl.scrollTop);
+    var lo = Math.max(0, i - 4);
+    var hi = Math.min(list.length - 1, i + 8);
+
+    if (!force && winEnd >= winStart && i >= winStart && i <= winEnd) {
+      // 视口所在的页还在文档里：只有贴近窗口边缘时才补页，否则什么都不做。
+      if (i > winStart + 1 && i < winEnd - 1) { return; }
+      if (lo === winStart && hi === winEnd) { return; }
+      extend(lo, hi);
+      return;
+    }
+
+    resetWindow(lo, hi);
+  }
+
+  // 往两端补页、把离视口太远的一侧裁掉。占位块同一次改完，总高度不变，滚动位置就不会跳。
+  function extend(lo, hi) {
+    // 窗口已经就是这段：什么都不用做。以前这里照样走一遍，结果停在文档末尾时
+    // 每帧都在重设占位块，lastRender 被一直刷新，checkEnd 因此永远不敢发「到底了」。
+    if (lo === winStart && hi === winEnd) { return; }
+    var keepY = rootEl.scrollTop;
+    while (lo < winStart) {
+      winStart--;
+      viewEl.insertBefore(makePage(winStart), viewEl.firstChild);
+    }
+    while (hi > winEnd) {
+      winEnd++;
+      viewEl.appendChild(makePage(winEnd));
+    }
+
+    var i = indexAt(rootEl.scrollTop);
+    while (winEnd - winStart > MAXNODES) {
+      if (i - winStart > winEnd - i) {
+        if (viewEl.firstChild) { viewEl.removeChild(viewEl.firstChild); }
+        winStart++;
+      } else {
+        if (viewEl.lastChild) { viewEl.removeChild(viewEl.lastChild); }
+        winEnd--;
+      }
+    }
+
+    updateSpacers();
+    if (rootEl.scrollTop !== keepY) { rootEl.scrollTop = keepY; }
+    lastRender = Date.now();
+    fitBubbles();
+  }
+
+  function report() {
+    if (!list.length) { return; }
+    var y = rootEl.scrollTop;
+    var i = indexAt(y);
+    // 文档滚到底时最后一页往往只露出一条边，按「顶边所在页」算就永远停在
+    // 倒数第二页，页码和轨道差一格到顶。到底了直接报最后一页。
+    if (atEnd()) { i = list.length - 1; }
+    var h = heightOf(i);
+    var f = h > 0 ? Math.min(1, Math.max(0, (y - cum[i]) / h)) : 0;
+    if (i !== last || Math.abs(f - lastFrac) > 0.02) {
+      last = i;
+      lastFrac = f;
+      send({ t: 'pos', i: i, f: f });
+    }
+  }
+
+  function queue() {
+    if (raf) { return; }
+    raf = requestAnimationFrame(function () { raf = 0; report(); render(false); revisitViewport(); });
+  }
+
+  function atEnd() {
+    return rootEl.scrollTop + rootEl.clientHeight >= rootEl.scrollHeight - 6;
+  }
+
+  function checkEnd() {
+    var now = Date.now();
+    // 刚增删过文档节点或刚跳过页时不算：那时布局还在变，容易误判成到底。
+    if (now - lastRender < 600) { return; }
+    if (!atEnd()) { return; }
+    if (now - endAt < 800) { return; }
+    endAt = now;
+    send({ t: 'end' });
+  }
+
+  // 跳页：先把目标页附近放进文档，再落滚动位置，否则占位块还没改好就被夹回原处。
+  window.__go = function (index) {
+    if (!list.length) { return; }
+    var i = Math.min(Math.max(index, 0), list.length - 1);
+    resetWindow(Math.max(0, i - 4), Math.min(list.length - 1, i + 8));
+    rootEl.scrollTop = cum[i] + 2;
+    render(false);
+    queue();
+  };
+
+  // 宿主推送一页的气泡：翻译完成时调用。已经显示着的节点就地补上，不必重建文档。
+  // 接上下一话时，那些页的气泡跟着一次性补进来。
+  window.__trAdd = function (start, arr) {
+    if (!arr || !arr.length) { return; }
+    for (var n = 0; n < arr.length; n++) {
+      TR[start + n] = arr[n] && arr[n].length ? arr[n] : null;
+    }
+    fitBubbles();
+  };
+
+  window.__trSet = function (index, blocks) {
+    if (typeof index !== 'number' || index < 0) { return; }
+    TR[index] = blocks && blocks.length ? blocks : null;
+    var box = viewEl.querySelector('.pg[data-i="' + index + '"]');
+    if (!box) { return; }
+    var old = box.querySelector('.tr');
+    if (old) { box.removeChild(old); }
+    box.appendChild(makeTr(index));
+    fitBubbles();
+  };
+
+  // 翻译层开关、原文开关与外观：和原生浮层的三个开关一一对应。
+  window.__trToggle = function (on) {
+    trOn = !!on;
+    var layers = viewEl.querySelectorAll('.tr');
+    for (var n = 0; n < layers.length; n++) {
+      layers[n].style.display = trOn ? '' : 'none';
+    }
+  };
+
+  window.__trOpts = function (opts) {
+    if (!opts) { return; }
+    if (typeof opts.o === 'boolean') { trOrig = opts.o; }
+    if (typeof opts.a === 'number') { trOpacity = opts.a; }
+    if (typeof opts.s === 'number') { trScale = opts.s; }
+    var bubbles = viewEl.querySelectorAll('.bub');
+    for (var n = 0; n < bubbles.length; n++) {
+      var el = bubbles[n];
+      el.style.setProperty('--a', String(trOpacity));
+      paintBubble(el);
+    }
+    fitBubbles();
+  };
+
+  // 翻译状态胶囊：网页是独立的原生表面，宿主画在它上面会被盖住，只能由页面自己画。
+  var statusEl = document.getElementById('status');
+  var statusText = statusEl ? statusEl.querySelector('.tx') : null;
+  var statusSpin = statusEl ? statusEl.querySelector('.sp') : null;
+  var statusStop = statusEl ? statusEl.querySelector('.stop') : null;
+  if (statusStop) {
+    // 网页里的终止按钮：把点击转回宿主，由 ReaderViewModel 取消同一个 CancellationTokenSource。
+    statusStop.addEventListener('click', function (ev) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      send({ t: 'cancel' });
+    });
+  }
+  window.__status = function (text, spin) {
+    if (!statusEl) { return; }
+    var msg = String(text || '');
+    if (!msg) { statusEl.classList.remove('on'); return; }
+    statusEl.classList.add('on');
+    if (statusText) { statusText.textContent = msg; }
+    if (statusSpin) { statusSpin.style.display = spin ? '' : 'none'; }
+    if (statusStop) { statusStop.style.display = spin ? '' : 'none'; }
+  };
+
+  // 结果提示同样由页面画：宿主右下角的 Toast 会被网页这块原生表面整块盖住。
+  var toastEl = document.getElementById('toast');
+  var toastTimer = 0;
+  window.__toast = function (text, err) {
+    if (!toastEl) { return; }
+    var msg = String(text || '');
+    if (!msg) { toastEl.classList.remove('on'); return; }
+    toastEl.textContent = msg;
+    toastEl.classList.toggle('err', !!err);
+    toastEl.classList.add('on');
+    if (toastTimer) { clearTimeout(toastTimer); }
+    toastTimer = setTimeout(function () { toastEl.classList.remove('on'); toastTimer = 0; }, 4500);
+  };
+
+  window.__append = function (items) {
+    if (!items || !items.length) { return; }
+    for (var k = 0; k < items.length; k++) {
+      list.push({ a: items[k].a > 0.01 ? items[k].a : 0.695 });
+    }
+    recompute();
+    updateSpacers();
+    queue();
+  };
+
+  function measure() {
+    W = Math.min(MAXW, viewEl.clientWidth || document.body.clientWidth || MAXW);
+    if (W <= 0) { W = MAXW; }
+    recompute();
+  }
+
+  var rz = 0;
+  window.addEventListener('resize', function () {
+    clearTimeout(rz);
+    rz = setTimeout(function () {
+      var i = list.length ? indexAt(rootEl.scrollTop) : 0;
+      var f = list.length ? (rootEl.scrollTop - cum[i]) / (heightOf(i) || 1) : 0;
+      measure();
+      render(true);
+      if (list.length) { rootEl.scrollTop = cum[i] + f * heightOf(i); }
+      queue();
+    }, 120);
+  });
+
+  window.addEventListener('scroll', function () { queue(); checkEnd(); }, { passive: true });
+
+  // 键盘焦点在网页里时，按键由浏览器处理：这里把阅读器自己的快捷键送回宿主。
+  document.addEventListener('keydown', function (e) {
+    if (e.ctrlKey || e.altKey || e.metaKey) { return; }
+    var keys = { 'Escape': 'escape', '[': 'prevchapter', ']': 'nextchapter', 'c': 'chrome', 'l': 'picker', 't': 'translate' };
+    var name = keys[e.key];
+    if (name) { send({ t: 'key', k: name }); }
+  });
+
+  var seed = window.__pages || [];
+  window.__pages = null;
+  for (var n = 0; n < seed.length; n++) { list.push({ a: seed[n].a > 0.01 ? seed[n].a : 0.695 }); }
+  measure();
+  render(true);
+
+  var match = /^#p=(\d+)/.exec(window.location.hash || '');
+  if (match) { window.__go(Number(match[1])); }
+
+  queue();
+})();
+</script>
+""";
+
+    /// <summary>
+    /// 把一页的气泡序列化给网页。属性名用单字母，几百个气泡塞进 HTML 时体积明显小；
+    /// 没有气泡的页写 null，脚本按假值跳过。
+    /// </summary>
+    public static string BlocksJson(IReadOnlyList<WebtoonWebBlock>? blocks)
+    {
+        if (blocks is not { Count: > 0 })
+        {
+            return "null";
+        }
+
+        var builder = new StringBuilder(blocks.Count * 96);
+        builder.Append('[');
+        for (var i = 0; i < blocks.Count; i++)
+        {
+            if (i > 0)
+            {
+                builder.Append(',');
+            }
+
+            var block = blocks[i];
+            builder.Append("{\"x\":").Append(Num(block.X))
+                .Append(",\"y\":").Append(Num(block.Y))
+                .Append(",\"w\":").Append(Num(block.W))
+                .Append(",\"h\":").Append(Num(block.H))
+                .Append(",\"o\":").Append(JsonSerializer.Serialize(block.O ?? string.Empty))
+                .Append(",\"t\":").Append(JsonSerializer.Serialize(block.T ?? string.Empty))
+                .Append(",\"k\":").Append(JsonSerializer.Serialize(block.K ?? "speech"))
+                .Append(",\"i\":").Append(block.I)
+                .Append('}');
+        }
+
+        builder.Append(']');
+        return builder.ToString();
+    }
+
+    private static string Num(double value)
+    {
+        return value.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private static string ContentTypeOf(byte[] bytes)
+    {
+        if (bytes.Length > 12 && bytes[0] == 0x89 && bytes[1] == 0x50)
+        {
+            return "image/png";
+        }
+
+        if (bytes.Length > 12 && bytes[0] == 0xFF && bytes[1] == 0xD8)
+        {
+            return "image/jpeg";
+        }
+
+        if (bytes.Length > 12 && bytes[0] == (byte)'R' && bytes[1] == (byte)'I' && bytes[2] == (byte)'F' && bytes[3] == (byte)'F')
+        {
+            return "image/webp";
+        }
+
+        if (bytes.Length > 12 && bytes[0] == (byte)'G' && bytes[1] == (byte)'I' && bytes[2] == (byte)'F')
+        {
+            return "image/gif";
+        }
+
+        return "application/octet-stream";
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            _cts.Cancel();
+            _listener.Stop();
+        }
+        catch
+        {
+            // 关闭失败不影响退出。
+        }
+
+        if (_loop is { } loop)
+        {
+            try
+            {
+                await loop.ConfigureAwait(false);
+            }
+            catch
+            {
+                // 同上。
+            }
+        }
+
+        _cts.Dispose();
+    }
+}
