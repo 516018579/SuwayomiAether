@@ -362,21 +362,35 @@
         </ItemsControl>
 
         <!-- ============================================================ 卡片 -->
-        <ItemsControl ItemsSource="{Binding Items}" IsVisible="{Binding !ShowSkeleton}">
+        <ItemsControl x:Name="CardsGrid" ItemsSource="{Binding Rows}"
+                      IsVisible="{Binding !ShowSkeleton}"
+                      SizeChanged="OnCardsGridSizeChanged">
           <ItemsControl.ItemsPanel>
             <ItemsPanelTemplate>
-              <WrapPanel Orientation="Horizontal" />
+              <!-- 行虚拟化：Avalonia 12 的 ItemsRepeater 已移出主包（12.0.0 之后不再发布），
+                   所以这里自己按行分组，外层只实例化视口内的行（约 2 行 = 十来个卡片），
+                   行内再用普通 StackPanel 排卡片。全量实例化 139 张卡片时，
+                   每张约 55 个控件，光托管堆就多吃约 55MB，Skia 合成面还要另算。 -->
+              <VirtualizingStackPanel />
             </ItemsPanelTemplate>
           </ItemsControl.ItemsPanel>
           <ItemsControl.ItemTemplate>
-            <DataTemplate x:DataType="models:Manga">
+            <DataTemplate>
+              <ItemsControl ItemsSource="{Binding Cards}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <StackPanel Orientation="Horizontal" />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="models:Manga">
               <!-- 卡片沿用 Arc 化之前的外观：圆角封面 + 阴影 + 悬停上浮，
                    外壳是原生 Button，样式来自 Styles.axaml 的 Button.card。 -->
               <Panel Width="164" Margin="0,0,20,26" VerticalAlignment="Top"
                      Classes.removing="{Binding IsRemovalPending}">
                 <Button Classes="card" Width="164" VerticalAlignment="Top"
                         IsEnabled="{Binding !IsRemovalPending}"
-                        Command="{Binding $parent[ItemsControl].DataContext.OpenCommand}"
+                        Command="{Binding $parent[UserControl].DataContext.OpenCommand}"
                         CommandParameter="{Binding}">
                   <StackPanel Spacing="10">
                     <Border Height="236" CornerRadius="13" ClipToBounds="True"
@@ -424,7 +438,7 @@
                                              Width="140" Height="30" MinHeight="0" Padding="10,0" FontSize="11"
                                              Background="Transparent" BorderThickness="0"
                                              IsConfirmed="{Binding IsRemovalPending, Mode=OneWay}"
-                                             Command="{Binding $parent[ItemsControl].DataContext.BeginRemoveCommand}"
+                                             Command="{Binding $parent[UserControl].DataContext.BeginRemoveCommand}"
                                              CommandParameter="{Binding}" />
                         </Grid>
                       </Grid>
@@ -450,11 +464,14 @@
                     <TextBlock Text="已移出书架" FontSize="12" HorizontalAlignment="Center"
                                Foreground="{arc:ArcDesignTokenResource TextSecondary}" />
                     <arc:Button Variant="Secondary" Size="Small" Content="撤回"
-                                Command="{Binding $parent[ItemsControl].DataContext.UndoRemoveCommand}"
+                                Command="{Binding $parent[UserControl].DataContext.UndoRemoveCommand}"
                                 CommandParameter="{Binding}" />
                   </StackPanel>
                 </Border>
               </Panel>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
             </DataTemplate>
           </ItemsControl.ItemTemplate>
         </ItemsControl>

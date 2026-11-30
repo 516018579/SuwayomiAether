@@ -50,6 +50,78 @@ public static class ImageCache
     public static void ClearMemory() => Memory.Clear();
 
     /// <summary>
+    /// 只把「大图」从缓存里放掉：条漫一页十几 MB，书架封面不到 1MB。读者退出阅读器时
+    /// 调用，既回收了页面位图，又不会让书架上的封面重新解码一遍。
+    /// </summary>
+    public static void TrimLarge(long thresholdBytes = 4L * 1024 * 1024)
+    {
+        var removed = 0;
+        foreach (var pair in Memory)
+        {
+            if (!pair.Value.IsCompletedSuccessfully || pair.Value.Result is not { } bitmap)
+            {
+                continue;
+            }
+
+            var bytes = (long)bitmap.PixelSize.Width * bitmap.PixelSize.Height * 4;
+            if (bytes < thresholdBytes)
+            {
+                continue;
+            }
+
+            if (Memory.TryRemove(pair.Key, out _))
+            {
+                LastUse.TryRemove(pair.Key, out _);
+                removed++;
+            }
+        }
+
+        if (removed > 0)
+        {
+            GC.Collect(2, GCCollectionMode.Optimized, blocking: false);
+        }
+    }
+
+    /// <summary>
+    /// 诊断用：当前内存缓存里活着的位图总量。只在 SUWAYOMI_MEMTRACE=1 时被 App 的定时器调用。
+    /// </summary>
+    public static (int Entries, int Alive, long Bytes) MemoryStats()
+    {
+        var alive = 0;
+        long bytes = 0;
+        foreach (var pair in Memory)
+        {
+            if (!pair.Value.IsCompletedSuccessfully || pair.Value.Result is not { } bitmap)
+            {
+                continue;
+            }
+
+            alive++;
+            bytes += (long)bitmap.PixelSize.Width * bitmap.PixelSize.Height * 4;
+        }
+
+        return (Memory.Count, alive, bytes);
+    }
+
+    /// <summary>诊断用：SUWAYOMI_MEMTRACE=1 时把一行事件追加到 /tmp/memtrace.log。</summary>
+    public static void Trace(string message)
+    {
+        if (Environment.GetEnvironmentVariable("SUWAYOMI_MEMTRACE") != "1")
+        {
+            return;
+        }
+
+        try
+        {
+            File.AppendAllText("/tmp/memtrace.log", $"{DateTime.Now:HH:mm:ss} {message}\n");
+        }
+        catch (Exception)
+        {
+            // 诊断输出失败不该影响阅读。
+        }
+    }
+
+    /// <summary>
     /// 丢掉某一页在内存里的失败结论。取图失败也会被记进 <see cref="Memory"/>（记成 null），
     /// 所以自动补试必须先把它删掉，否则下一次读缓存只会立刻拿到同一个失败结果，
     /// 补试等于空转。
@@ -171,12 +243,90 @@ public static class ImageCache
         var key = $"{source}|{decodeWidth}";
         if (!ignoreCache && Memory.TryGetValue(key, out var cached))
         {
+            LastUse[key] = Interlocked.Increment(ref _useClock);
             return cached;
         }
 
         var task = LoadRemoteAsync(source, decodeWidth);
         Memory[key] = task;
+        LastUse[key] = Interlocked.Increment(ref _useClock);
+
+        // 原本只有「设置 → 清空图片缓存」会碰 Memory，于是每读过一页就永久多一条位图：
+        // 条带的 Release() 只把 StripPage.Image 置空，位图仍被这张表按 URL 持有，
+        // 内存随阅读量单调增长。这里按解码宽度的像素预算做 LRU 淘汰。
+        TrimMemory();
         return task;
+    }
+
+    /// <summary>内存位图表的预算（字节）。只算已解码完成的位图；在途任务不计入。</summary>
+// 缓存上限只管「解码出来的位图」。阅读器一页原生尺寸的条漫约 7.5MB，
+    // 224MB 等于把 30 页常驻——而重新解码一页磁盘缓存只要几十毫秒。
+    // 128MB 大致是 17 页，滚动手感不变，常驻少一百兆。
+    private const long MemoryBudgetBytes = 128L * 1024 * 1024;
+
+    /// <summary>每次淘汰循环最多丢多少个条目，避免一次插入触发长时间遍历。</summary>
+    private const int TrimBatch = 24;
+
+    /// <summary>每个缓存键最后一次被取用的序号，越小越旧。</summary>
+    private static readonly ConcurrentDictionary<string, long> LastUse = new();
+    private static long _useClock;
+
+    /// <summary>
+    /// 当前内存表里已解码位图占用的总字节数（按像素宽度 × 高度 × 4 估算）。
+    /// 在途任务与失败结论（null）不占像素，直接跳过。
+    /// </summary>
+    private static long MemoryFootprintBytes()
+    {
+        long total = 0;
+        foreach (var entry in Memory)
+        {
+            if (!entry.Value.IsCompletedSuccessfully)
+            {
+                continue;
+            }
+
+            if (entry.Value.Result is { } bitmap)
+            {
+                total += (long)bitmap.PixelSize.Width * bitmap.PixelSize.Height * 4;
+            }
+        }
+
+        return total;
+    }
+
+    /// <summary>
+    /// 按 LRU 顺序淘汰，直到已解码位图回到预算之内。正在显示的那几页会由条带的加载窗口
+    /// 重新取回（磁盘缓存命中，几乎瞬间），所以这里不需要知道谁「正在用」。
+    /// </summary>
+    private static void TrimMemory()
+    {
+        if (MemoryFootprintBytes() <= MemoryBudgetBytes)
+        {
+            return;
+        }
+
+        var victims = LastUse
+            .OrderBy(pair => pair.Value)
+            .Take(TrimBatch)
+            .ToList();
+
+        var dropped = false;
+        foreach (var (key, _) in victims)
+        {
+            LastUse.TryRemove(key, out _);
+            if (Memory.TryRemove(key, out var task) && task.IsCompletedSuccessfully)
+            {
+                dropped = true;
+            }
+        }
+
+        if (!dropped)
+        {
+            return;
+        }
+
+        // 位图是 Skia 托管内存，必须真的回收才能让 RSS 回落。
+        GC.Collect(2, GCCollectionMode.Optimized, blocking: false);
     }
 
     /// <summary>
@@ -305,7 +455,24 @@ public static class ImageCache
     /// <summary>从文件头解析像素尺寸：PNG 的 IHDR、GIF 的逻辑屏幕、JPEG 的 SOF 段。</summary>
     private static bool TryReadAspect(byte[] data, out double aspect)
     {
+        if (TryReadSize(data, out var width, out var height))
+        {
+            aspect = (double)width / height;
+            return true;
+        }
+
         aspect = 0;
+        return false;
+    }
+
+    /// <summary>
+    /// 只读文件头、不解码像素的尺寸探测。解码前用它判断「目标宽度是否真的比原图窄」，
+    /// 避免把窄图放大成更大的位图。
+    /// </summary>
+    private static bool TryReadSize(byte[] data, out int width, out int height)
+    {
+        width = 0;
+        height = 0;
         if (data.Length < 26)
         {
             return false;
@@ -316,7 +483,7 @@ public static class ImageCache
         {
             var w = ReadBigEndian(data, 16);
             var h = ReadBigEndian(data, 20);
-            return Set(w, h, out aspect);
+            return Set(w, h, out width, out height);
         }
 
         // GIF：逻辑屏幕宽高是小端 16 位。
@@ -324,7 +491,7 @@ public static class ImageCache
         {
             int w = data[6] | (data[7] << 8);
             int h = data[8] | (data[9] << 8);
-            return Set(w, h, out aspect);
+            return Set(w, h, out width, out height);
         }
 
         // WebP：RIFF 容器，尺寸在 VP8X（画布）、VP8（有损帧头）或 VP8L（无损 14 位）里。
@@ -342,7 +509,7 @@ public static class ImageCache
                     if (payload + 10 > data.Length) break;
                     int w = (data[payload + 4] | (data[payload + 5] << 8) | (data[payload + 6] << 16)) + 1;
                     int h = (data[payload + 7] | (data[payload + 8] << 8) | (data[payload + 9] << 16)) + 1;
-                    return Set(w, h, out aspect);
+                    return Set(w, h, out width, out height);
                 }
 
                 if (fourcc == 0x20385056) // "VP8 "
@@ -352,7 +519,7 @@ public static class ImageCache
                     {
                         int w = (data[payload + 6] | (data[payload + 7] << 8)) & 0x3FFF;
                         int h = (data[payload + 8] | (data[payload + 9] << 8)) & 0x3FFF;
-                        return Set(w, h, out aspect);
+                        return Set(w, h, out width, out height);
                     }
                 }
 
@@ -364,7 +531,7 @@ public static class ImageCache
                         var bits = data[payload + 1] | (data[payload + 2] << 8) | (data[payload + 3] << 16) | (data[payload + 4] << 24);
                         int w = (bits & 0x3FFF) + 1;
                         int h = ((bits >> 14) & 0x3FFF) + 1;
-                        return Set(w, h, out aspect);
+                        return Set(w, h, out width, out height);
                     }
                 }
 
@@ -383,7 +550,7 @@ public static class ImageCache
         {
             int w = ReadBigEndian(data, ispe + 4);
             int h = ReadBigEndian(data, ispe + 8);
-            if (Set(w, h, out aspect))
+            if (Set(w, h, out width, out height))
             {
                 return true;
             }
@@ -412,7 +579,7 @@ public static class ImageCache
                 {
                     int h = (data[i + 5] << 8) | data[i + 6];
                     int w = (data[i + 7] << 8) | data[i + 8];
-                    return Set(w, h, out aspect);
+                    return Set(w, h, out width, out height);
                 }
 
                 var length = (data[i + 2] << 8) | data[i + 3];
@@ -428,16 +595,11 @@ public static class ImageCache
         return false;
     }
 
-    private static bool Set(int width, int height, out double aspect)
+    private static bool Set(int width, int height, out int pixelWidth, out int pixelHeight)
     {
-        aspect = 0;
-        if (width <= 0 || height <= 0)
-        {
-            return false;
-        }
-
-        aspect = (double)width / height;
-        return true;
+        pixelWidth = width;
+        pixelHeight = height;
+        return width > 0 && height > 0;
     }
 
     /// <summary>找到 ISO-BMFF 里 ispe 盒的盒尾（其后依次是版本+标志、宽、高），找不到返回 -1。</summary>
@@ -474,6 +636,7 @@ public static class ImageCache
     {
         try
         {
+
             var file = CachePath(url);
             if (File.Exists(file))
             {
@@ -516,7 +679,16 @@ public static class ImageCache
         try
         {
             using var stream = new MemoryStream(bytes);
-            return decodeWidth > 0 ? Bitmap.DecodeToWidth(stream, decodeWidth) : new Bitmap(stream);
+
+            // 图源的实际宽度常常小于请求的解码宽度（条漫页大多只有 850~1088 宽）。
+            // DecodeToWidth 在这种情况下会把原图放大到目标宽度：像素数按平方膨胀，
+            // 换来的只是渲染时再缩回去——一页 1600 宽的白底图就是 20MB 上下的位图。
+            // 所以只在「确实需要缩小」时才走缩放解码，否则按原始尺寸解。
+            var needShrink = decodeWidth > 0 &&
+                             TryReadSize(bytes, out var sourceWidth, out _) &&
+                             sourceWidth > decodeWidth;
+
+            return needShrink ? Bitmap.DecodeToWidth(stream, decodeWidth) : new Bitmap(stream);
         }
         catch
         {

@@ -100,8 +100,10 @@ public sealed partial class Manga : CommunityToolkit.Mvvm.ComponentModel.Observa
             return;
         }
 
+        // 书架卡片最大也就 164 逻辑像素宽（Retina 2x 约 328 物理像素），
+        // 480 宽的解码多出来的像素只会被渲染器缩掉，却按 1.3MB/张常驻内存。
         _coverRequested = true;
-        var bitmap = await Services.ImageCache.LoadAsync(CoverSource, 480);
+        var bitmap = await Services.ImageCache.LoadAsync(CoverSource, 352);
         if (bitmap is not null)
         {
             Cover = bitmap;

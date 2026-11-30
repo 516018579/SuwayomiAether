@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Templates;
 using Avalonia.VisualTree;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -36,6 +37,9 @@ public partial class ReaderView : UserControl
     private double _lastOffset;
 
     /// <summary>UpdateStripWindow 上次执行的索引/预加载刷新记录，用于限流。</summary>
+    // 换话时条带被整体替换，滚动偏移量要等下一轮布局才归零；这段时间挂起窗口计算。
+    private bool _stripResetPending;
+
     private int _stripWindowIndex = -1;
     private DateTime _stripWindowStamp = DateTime.MinValue;
     private int _stripWindowFirst;
@@ -55,6 +59,139 @@ public partial class ReaderView : UserControl
     /// <summary>补偿过程簿记：让读者正看着的那一页保持不动，同时上方各页落定到真实高度。</summary>
     private bool _anchorWriting;
 
+    // ======================= 条带：按视口实例化 =======================
+    // 一条条带能连着几十话、上千页。全部实例化成控件会凭空吃出几百 MB 的框架对象，
+    // 而真正需要同时存在的只有视口附近那十几页，所以这里按可视范围自己增删控件：
+    // 每页的位置一律由 WebtoonStripPanel 按「显示宽度 ÷ 宽高比」算出来，不依赖容器是否已创建。
+
+    /// <summary>当前已实例化的页：条带索引 → 控件。</summary>
+    private readonly Dictionary<int, Control> _stripViews = [];
+    private IDataTemplate? _stripTemplate;
+
+    /// <summary>上一次实例化的范围，没变化就不重新同步。</summary>
+    private int _stripRealFirst = -1;
+    private int _stripRealLast = -1;
+    private int _stripRealCount = -1;
+
+    private IDataTemplate StripTemplate =>
+        _stripTemplate ??= this.FindResource("StripItemTemplate") as IDataTemplate
+            ?? throw new InvalidOperationException("StripItemTemplate 缺失");
+
+    /// <summary>
+    /// 把 [from, to] 之外已经建好的控件摘掉、把范围内缺的补上。范围由调用方按视口算；
+    /// 这里只保证「范围内每一页都有一个挂好数据上下文的控件」。
+    /// </summary>
+    private void RealizeStripRange(ReaderViewModel vm, int from, int to, bool force = false)
+    {
+        var count = vm.Strip.Count;
+        if (count == 0)
+        {
+            ReleaseStripViews(vm);
+            return;
+        }
+
+        from = Math.Clamp(from, 0, count - 1);
+        to = Math.Clamp(to, from, count - 1);
+
+        if (!force && from == _stripRealFirst && to == _stripRealLast && count == _stripRealCount)
+        {
+            return;
+        }
+
+        if (_stripViews.Count > 0)
+        {
+            var outside = new List<int>();
+            foreach (var index in _stripViews.Keys)
+            {
+                if (index < from || index > to)
+                {
+                    outside.Add(index);
+                }
+            }
+
+            foreach (var index in outside)
+            {
+                var view = _stripViews[index];
+                _stripViews.Remove(index);
+                StripPanel.DetachView(index);
+                if (index < vm.Strip.Count)
+                {
+                    vm.Strip[index].ImageView = null;
+                }
+
+                // 控件离开可视树后就不再被引用，交给 GC 收掉。不跨页复用：
+                // 图片控件的 Loaded 只在挂上树时触发一次，复用会让页面与图片失去关联。
+                (view as IDisposable)?.Dispose();
+            }
+        }
+
+        for (var i = from; i <= to; i++)
+        {
+            if (_stripViews.ContainsKey(i))
+            {
+                continue;
+            }
+
+            if (StripTemplate.Build(vm.Strip[i]) is not Control view)
+            {
+                continue;
+            }
+
+            view.DataContext = vm.Strip[i];
+            _stripViews[i] = view;
+            StripPanel.AddView(i, view);
+        }
+
+        _stripRealFirst = from;
+        _stripRealLast = to;
+        _stripRealCount = count;
+        StripPanel.InvalidateGeometry();
+    }
+
+    /// <summary>按视口算出该实例化哪几页：视口内、上方一页、下方三页（首屏也要够一屏）。</summary>
+    private void RealizeStripAroundViewport(ReaderViewModel vm, double offset, double viewport)
+    {
+        if (!vm.IsNativeStrip)
+        {
+            return;
+        }
+
+        var count = vm.Strip.Count;
+        if (count == 0 || viewport <= 1)
+        {
+            return;
+        }
+
+        var top = Math.Max(0, offset);
+        var first = StripPanel.IndexAt(top);
+        var last = StripPanel.IndexAt(Math.Max(top, top + viewport - 1));
+        var from = Math.Max(0, first - 1);
+        var to = Math.Min(count - 1, Math.Max(last + 2, from + 3));
+        RealizeStripRange(vm, from, to);
+    }
+
+    /// <summary>条带重建（换话）时把控件全部摘掉：索引已经对不上新的页面集合了。</summary>
+    private void ReleaseStripViews(ReaderViewModel? vm)
+    {
+        foreach (var pair in _stripViews)
+        {
+            StripPanel.DetachView(pair.Key);
+            if (vm is not null && pair.Key < vm.Strip.Count)
+            {
+                vm.Strip[pair.Key].ImageView = null;
+            }
+
+            (pair.Value as IDisposable)?.Dispose();
+        }
+
+        _stripViews.Clear();
+        StripPanel.ClearViews();
+        _stripRealFirst = -1;
+        _stripRealLast = -1;
+        _stripRealCount = -1;
+        StripPanel.InvalidateGeometry();
+    }
+
     /// <summary>把当前窗口内各页的高度记进表里，作为下一次布局用来量高差的基准。</summary>
     private void CacheVisibleHeights(ReaderViewModel vm)
     {
@@ -62,10 +199,8 @@ public partial class ReaderView : UserControl
         var to = Math.Min(vm.Strip.Count - 1, _stripWindowLast + 4);
         for (var i = from; i <= to; i++)
         {
-            if (WebtoonItems.ContainerFromIndex(i) is Control c && c.Bounds.Height > 1)
-            {
-                _pageHeights[i] = c.Bounds.Height;
-            }
+            // 高度由条带的几何算出，不再读控件：控件只在视口附近才存在。
+            _pageHeights[i] = StripPanel.HeightOf(i);
         }
     }
 
@@ -104,7 +239,7 @@ public partial class ReaderView : UserControl
         Track.PageClicked += OnTrackPageClicked;
 
         // 条带一重新布局就修正偏移：上方有页面落定时锚点会被推走，这里把位移补回去。
-        WebtoonItems.LayoutUpdated += (_, _) => CompensateLayout();
+        StripPanel.LayoutUpdated += (_, _) => CompensateLayout();
 
         Focusable = true;
 
@@ -115,7 +250,26 @@ public partial class ReaderView : UserControl
             ApplyChrome(forceShow: true);
             ToastNotifier.WebSink = OnWebToastSink;
             Dispatcher.UIThread.Post(() => Focus(), DispatcherPriority.Loaded);
+            if (Vm is { } entered)
+            {
+                Services.ImageCache.Trace($"reader attach webtoon={entered.IsWebtoon} strip={entered.Strip.Count} pages={entered.Pages.Count}");
+                Dispatcher.UIThread.Post(
+                    () =>
+                    {
+                        if (!ReferenceEquals(Vm, entered))
+                        {
+                            return;
+                        }
+
+                        RealizeStripAroundViewport(
+                            entered,
+                            WebtoonScroll.Offset.Y,
+                            Math.Max(1, WebtoonScroll.Viewport.Height));
+                    },
+                    DispatcherPriority.Loaded);
+            }
         };
+
         DetachedFromVisualTree += (_, _) =>
         {
             _idleTimer.Stop();
@@ -123,8 +277,75 @@ public partial class ReaderView : UserControl
             _stripSyncTimer.Stop();
             ToastNotifier.WebSink = null;
             _ = StopWebStripAsync();
+            var leaving = Vm;
+            if (leaving is not null)
+            {
+                Services.ImageCache.Trace($"reader detach webtoon={leaving.IsWebtoon} strip={leaving.Strip.Count} pages={leaving.Pages.Count}");
+            }
+
+            // 退出阅读器：条带控件、位图、章节缓存都不该跟着走到书架。
+            ReleaseStripViews(leaving);
+            StripPanel.Items = null;
+
+            // 把条漫页那批十几 MB 的位图从全局缓存里放掉（封面留着重用）。
+            Services.ImageCache.TrimLarge();
+            ScheduleCollect();
         };
     }
+
+    private static DispatcherTimer? _collectTimer;
+
+    /// <summary>
+    /// 退出阅读器后做一次彻底的回收。这一步不是「顺手 GC」：阅读器的视觉树里有一两千个
+    /// 页面控件和它们生成的样式/渲染对象，导航回书架之后它们立刻就是垃圾，但默认的
+    /// 分代回收只会在下次分配压力上来时慢慢扫，进程的常驻内存会一直挂着那一坨。
+    /// 这里等页面切换动画走完（1.2 秒）再收一次，顺带把 GC 已经空出来的段还给系统。
+    /// </summary>
+    private static void ScheduleCollect()
+    {
+        _collectTimer?.Stop();
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.2) };
+        _collectTimer = timer;
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            if (ReferenceEquals(_collectTimer, timer))
+            {
+                _collectTimer = null;
+            }
+
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+            GC.WaitForPendingFinalizers();
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+            ReleaseMallocPages();
+        };
+        timer.Start();
+    }
+
+    /// <summary>
+    /// Skia 的位图缓冲和 Avalonia 的原生对象走的是系统 malloc。GC 收掉托管对象之后，
+    /// 这些页还在 malloc 的空闲表里，进程的常驻内存也就一直挂着。macOS 提供了
+    /// malloc_zone_pressure_relief，让空闲页真的还给系统；别的平台没有这个入口。
+    /// </summary>
+    private static void ReleaseMallocPages()
+    {
+        if (!OperatingSystem.IsMacOS())
+        {
+            return;
+        }
+
+        try
+        {
+            malloc_zone_pressure_relief(IntPtr.Zero, 0);
+        }
+        catch (Exception)
+        {
+            // 释放失败不影响功能，下次导航还有机会。
+        }
+    }
+
+    [System.Runtime.InteropServices.DllImport("libsystem_malloc.dylib", EntryPoint = "malloc_zone_pressure_relief")]
+    private static extern UIntPtr malloc_zone_pressure_relief(IntPtr zone, UIntPtr goal);
 
     /// <summary>当指针靠近底边时就把格子放粗，让它们更容易瞄准。之所以按位置
     /// 判断而不是靠事件，是因为这条栏位于页面浮层之下，并不能可靠地收到指针进入事件
@@ -204,19 +425,17 @@ public partial class ReaderView : UserControl
         // 只解码目标页本身，不预加载它前面的页：遮罩只持续到这一页就绪。
         await vm.EnsureStripImagesAsync(stripIndex, stripIndex).ConfigureAwait(true);
 
-        var container = await WaitForContainerAsync(stripIndex).ConfigureAwait(true);
-        if (container is null)
+        if (!await PrepareStripJumpAsync(vm, stripIndex).ConfigureAwait(true))
         {
             return;
         }
 
+        // 位置由条带几何直接给出：目标页之前的页面不必逐个建出容器再量高度。
+        var jumpMax = Math.Max(0, StripPanel.TotalHeight - Math.Max(1, WebtoonScroll.Viewport.Height));
         WebtoonScroll.Offset = new Avalonia.Vector(
             WebtoonScroll.Offset.X,
-            Math.Clamp(
-                container.Bounds.Y,
-                0,
-                Math.Max(0, WebtoonScroll.Extent.Height - WebtoonScroll.Viewport.Height)));
-        HoldPageAtTop(stripIndex, container);
+            Math.Clamp(StripPanel.OffsetOf(stripIndex), 0, jumpMax));
+        HoldPageAtTop(stripIndex);
         vm.IsChromeVisible = true;
         RefreshStripWindowAfterJump(vm);
         ArmIdleTimer(vm);
@@ -303,19 +522,17 @@ public partial class ReaderView : UserControl
         // 同样只解码目标页，不额外预加载前一页。
         await vm.EnsureStripImagesAsync(stripIndex, stripIndex).ConfigureAwait(true);
 
-        var container = await WaitForContainerAsync(stripIndex).ConfigureAwait(true);
-        if (container is null)
+        if (!await PrepareStripJumpAsync(vm, stripIndex).ConfigureAwait(true))
         {
             return;
         }
 
+        // 位置由条带几何直接给出：目标页之前的页面不必逐个建出容器再量高度。
+        var jumpMax = Math.Max(0, StripPanel.TotalHeight - Math.Max(1, WebtoonScroll.Viewport.Height));
         WebtoonScroll.Offset = new Avalonia.Vector(
             WebtoonScroll.Offset.X,
-            Math.Clamp(
-                container.Bounds.Y,
-                0,
-                Math.Max(0, WebtoonScroll.Extent.Height - WebtoonScroll.Viewport.Height)));
-        HoldPageAtTop(stripIndex, container);
+            Math.Clamp(StripPanel.OffsetOf(stripIndex), 0, jumpMax));
+        HoldPageAtTop(stripIndex);
 
         RefreshStripWindowAfterJump(vm);
     }
@@ -1257,21 +1474,35 @@ public partial class ReaderView : UserControl
         }
     }
 
-    /// <summary>等待项目容器创建并完成测量。</summary>
-    private async Task<Control?> WaitForContainerAsync(int stripIndex)
+    /// <summary>
+    /// 跳页/恢复进度前准备条带：把目标页附近的控件建出来，并等首次布局量出条带宽度
+    /// （每页高度按「宽度 ÷ 宽高比」算，宽度为零时位置只是估算值）。
+    /// </summary>
+    private async Task<bool> PrepareStripJumpAsync(ReaderViewModel vm, int stripIndex)
     {
+        var count = vm.Strip.Count;
+        if (stripIndex < 0 || count == 0)
+        {
+            return false;
+        }
+
+        RealizeStripRange(
+            vm,
+            Math.Max(0, stripIndex - 1),
+            Math.Min(count - 1, stripIndex + 3),
+            force: true);
+
         for (var attempt = 0; attempt < 40; attempt++)
         {
-            if (WebtoonItems.ContainerFromIndex(stripIndex) is Control container
-                && container.Bounds.Height > 1)
+            if (StripPanel.Bounds.Width > 1 && StripPanel.Bounds.Height > 1)
             {
-                return container;
+                return true;
             }
 
             await Task.Delay(25);
         }
 
-        return null;
+        return StripPanel.Bounds.Width > 1;
     }
 
     private ReaderViewModel? Vm => DataContext as ReaderViewModel;
@@ -1303,6 +1534,7 @@ public partial class ReaderView : UserControl
             _vm.ResumeHandler = ResumeToPageAsync;
         }
 
+        StripPanel.Items = _vm?.Strip;
         SyncStripPageHooks();
         ApplyChrome(forceShow: true);
         base.OnDataContextChanged(e);
@@ -1411,6 +1643,9 @@ public partial class ReaderView : UserControl
     {
         SyncStripPageHooks();
 
+        // 追加进来的页面也要进几何表，否则它们会被当成 0 高挤在末尾。
+        StripPanel.InvalidateGeometry();
+
         // 条带刚建好（逐页加入）时网页还没拿到真实宽高比，那一次同步拿到的
         // 是全 0.695 的占位比例。等这一批页面加完再同步一次，页面才会按真实比例排版。
         if (e.Action != System.Collections.Specialized.NotifyCollectionChangedAction.Reset
@@ -1425,10 +1660,21 @@ public partial class ReaderView : UserControl
         // 而不是沿用上一话的偏移量。
         if (e.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Reset)
         {
+            // 换了新的一话：旧控件绑着的是上一话的页面对象，索引也不再对应。
+            ReleaseStripViews(_vm);
+            StripPanel.Items = _vm?.Strip;
             _lastOffset = 0;
             DropHeightChanges();
             _stripWindowIndex = -1;
             _stripWindowTimer.Stop();
+
+            // 新一话的布局还没排出来之前，滚动容器里仍是上一话的偏移量；这时候让窗口计算
+            // 跑一轮，就会按旧进度去解析新章节的页、把预加载派发到章节尾部去。先挂起，
+            // 等偏移量真正归零、布局出来之后再补跑一次。
+            _stripResetPending = true;
+            _predictShiftSum = 0;
+            _stripWindowFirst = 0;
+            _stripWindowLast = 0;
 
             // 网页模式换了文档（另一话）：重新导航到这一话的页面清单。
             _ = SyncWebStripAsync();
@@ -1451,6 +1697,16 @@ public partial class ReaderView : UserControl
                     // 章节按钮点击后仍会保持焦点，会吞掉阅读器的键盘处理——
                     // 把焦点收回来。
                     Focus();
+
+                    if (_stripResetPending)
+                    {
+                        _lastOffset = WebtoonScroll.Offset.Y;
+                        _stripResetPending = false;
+                        if (Vm is { } ready)
+                        {
+                            UpdateStripWindow(ready, _lastOffset, WebtoonScroll.Viewport.Height);
+                        }
+                    }
                 },
                 DispatcherPriority.Loaded);
         }
@@ -1562,78 +1818,80 @@ public partial class ReaderView : UserControl
         }
 
         var viewportHeight = WebtoonScroll.Viewport.Height;
-        var index = vm.Strip.IndexOf(page);
-        var container = index >= 0 ? WebtoonItems.ContainerFromIndex(index) : null;
         if (viewportHeight < 80)
         {
             return;
         }
 
-        if (container is not Control frame || frame.Bounds.Height <= 1)
+        var index = vm.Strip.IndexOf(page);
+        if (index < 0 || index >= vm.Strip.Count)
         {
             return;
         }
 
-        PageSurface? surface = null;
-        foreach (var visual in frame.GetVisualDescendants())
-        {
-            if (visual is PageSurface found)
-            {
-                surface = found;
-                break;
-            }
-        }
-
-        if (surface is null)
-        {
-            return;
-        }
-
-        var oldHeight = surface.Bounds.Height;
-        var width = surface.Bounds.Width;
         var aspect = page.Aspect;
-
-        // 宽度太小说明这一页刚建出来还没真正测量（实测见过 45px），此时算出来的高度是假的，
-        // 按它写偏移会把视图甩出去。真实页面宽度至少几百 DIP。
-        if (oldHeight <= 1 || width < 200 || aspect <= 0.01)
+        var previous = page.PreviousAspect;
+        if (aspect <= 0.01 || previous <= 0.01)
         {
+            StripPanel.InvalidateGeometry();
             return;
         }
 
-        var predictedHeight = width / aspect;
-        var heightDelta = predictedHeight - oldHeight;
+        // 页面显示宽度：面板宽度被「最大页宽」夹住，和 PageSurface 的 MaxWidth 一致。
+        var panelWidth = StripPanel.Bounds.Width;
+        if (panelWidth <= 1)
+        {
+            panelWidth = StripPanel.ContentWidth;
+        }
+
+        var pageWidth = Math.Min(Math.Max(1, panelWidth), WebtoonStripPanel.MaxPageWidth);
+        var header = page.IsChapterStart ? WebtoonStripPanel.HeaderHeight : 0;
+        var oldHeight = header + pageWidth / previous;
+        var newHeight = header + pageWidth / aspect;
+        var heightDelta = newHeight - oldHeight;
         if (Math.Abs(heightDelta) < 0.5)
         {
+            StripPanel.InvalidateGeometry();
             return;
         }
 
+        // 面板的几何还没重算（比例刚变），OffsetOf 拿到的是变化之前的位置，
+        // 正好用来判断这一页是否整个位于视口顶边之下。
         var offset = WebtoonScroll.Offset.Y;
-
-        // 布局还没跟上：用「名义偏移」（扣掉本轮已经预写的部分）去判断这一页是否在顶边之上。
+        var pageTop = StripPanel.OffsetOf(index);
         var nominalOffset = offset - _predictShiftSum;
-        var above = nominalOffset - frame.Bounds.Y;
-        if (above <= 0)
+        var above = nominalOffset - pageTop;
+        if (above < -1)
         {
+            // 整页都在视口下方：高度变长只把它自己往下推，读者眼前的内容不动。
+            StripPanel.InvalidateGeometry();
             return;
         }
 
-        var fraction = Math.Clamp(above / Math.Max(1, frame.Bounds.Height), 0, 1);
+        var fraction = Math.Clamp(above / Math.Max(1, oldHeight), 0, 1);
         var shift = heightDelta * fraction;
 
-        // 跨度太大时不认为是「一页落定」：容器换了身份、整章重排都可能让它跳一下。
-        if (Math.Abs(shift) < 0.5 || Math.Abs(shift) > 4000)
+        // 跨度太大时不认为是「一页落定」：整章重排、页面换身份都可能让它跳一下。
+        if (Math.Abs(shift) > 4000)
         {
+            StripPanel.InvalidateGeometry();
             return;
         }
 
-        var max = Math.Max(0, WebtoonScroll.Extent.Height - Math.Max(1, viewportHeight));
-        var target = Math.Clamp(offset + shift, 0, max);
-        Dbg($"[P] idx={index} old={oldHeight:0.#} new={predictedHeight:0.#} frac={fraction:0.###} shift={shift:0.#} off={offset:0.#} tgt={target:0.#}");
+        if (Math.Abs(shift) >= 0.5)
+        {
+            var max = Math.Max(0, StripPanel.TotalHeight - Math.Max(1, viewportHeight));
+            var target = Math.Clamp(offset + shift, 0, max);
+            Dbg($"[P] idx={index} old={oldHeight:0.#} new={newHeight:0.#} frac={fraction:0.###} shift={shift:0.#} off={offset:0.#} tgt={target:0.#}");
 
-        WriteOffsetKeepingWheel(target);
-        _lastOffset = target;
-        _predictShiftSum += shift;
-        _pageHeights[index] = predictedHeight;
+            WriteOffsetKeepingWheel(target);
+            _lastOffset = target;
+            _predictShiftSum += shift;
+        }
+
+        // 记下新高度：布局跑完后的第二次补偿不会再为这一页补一遍。
+        _pageHeights[index] = newHeight;
+        StripPanel.InvalidateGeometry();
     }
 
     /// <summary>
@@ -1703,29 +1961,24 @@ public partial class ReaderView : UserControl
                 _holdIndex = -1;
                 _pageHeights.Clear();
             }
-            else if (WebtoonItems.ContainerFromIndex(_holdIndex) is Control held && held.Bounds.Height > 1)
+            else
             {
-                // 直接改写到目标页的真实位置，而不是按差值补：它上方的页从「估算高度」
+                // 直接改写到目标页的几何位置，而不是按差值补：它上方的页从「估算高度」
                 // 换成真实高度时，差值补法会把换锚点的那一次位移当成无关变化丢掉，
                 // 落点于是越跑越偏（恢复进度时实测能偏五六页）。
-                var holdMax = Math.Max(0, WebtoonScroll.Extent.Height - Math.Max(1, viewportHeight));
-                var holdTarget = Math.Clamp(held.Bounds.Y, 0, holdMax);
+                var holdMax = Math.Max(0, StripPanel.TotalHeight - Math.Max(1, viewportHeight));
+                var holdTarget = Math.Clamp(StripPanel.OffsetOf(_holdIndex), 0, holdMax);
 
-                // 钉住期间偏移由目标页的真实位置决定，上方各页的高度变化不再单独补偿；
+                // 钉住期间偏移由目标页的位置决定，上方各页的高度变化不再单独补偿；
                 // 这里只把它们的新高度记进表里，免得松手后把已经补过的差再补一遍。
                 CacheVisibleHeights(vm);
                 if (Math.Abs(holdTarget - offset) >= 0.5)
                 {
-                    Dbg($"HOLD idx={_holdIndex} y={held.Bounds.Y:0.#} off={offset:0.#} tgt={holdTarget:0.#}");
+                    Dbg($"HOLD idx={_holdIndex} y={StripPanel.OffsetOf(_holdIndex):0.#} off={offset:0.#} tgt={holdTarget:0.#}");
                     WriteOffsetKeepingWheel(holdTarget);
                     _lastOffset = holdTarget;
                 }
 
-                return;
-            }
-            else
-            {
-                // 目标页的容器还没建出来（虚拟化列表尚未实现它）：等下一次布局。
                 return;
             }
         }
@@ -1739,21 +1992,21 @@ public partial class ReaderView : UserControl
         var changed = 0;
         for (var i = from; i <= to; i++)
         {
-            if (WebtoonItems.ContainerFromIndex(i) is not Control c)
-            {
-                continue;
-            }
-
-            var height = c.Bounds.Height;
+            var height = StripPanel.HeightOf(i);
             if (height <= 1)
             {
                 continue;
             }
 
-            _pageHeights.TryGetValue(i, out var oldHeight);
+            if (!_pageHeights.TryGetValue(i, out var oldHeight))
+            {
+                _pageHeights[i] = height;
+                continue;
+            }
+
             _pageHeights[i] = height;
             // 容差 1px：预测补偿（OnStripPageAspectChanged）已按比例预写过偏移，这里再按
-            // 实测高度补一次时亚像素差异会让两条路径来回写、互相推翻。
+            // 几何高度补一次时亚像素差异会让两条路径来回写、互相推翻。
             if (oldHeight <= 1 || Math.Abs(height - oldHeight) < 1)
             {
                 continue;
@@ -1761,14 +2014,15 @@ public partial class ReaderView : UserControl
 
             // 只有位于视口顶边之上的页会把整段内容推走。正被顶边切着的那一页按
             // 「顶边落在它里面的比例」折算：它的图片本身在缩放，读者看到的相对位置不变。
-            var above = offset - c.Bounds.Y;
+            var top = StripPanel.OffsetOf(i);
+            var above = offset - top;
             if (above <= 0)
             {
                 continue;
             }
 
             var fraction = Math.Clamp(above / height, 0, 1);
-            Dbg($"PAGE i={i} old={oldHeight:0.#} new={height:0.#} y={c.Bounds.Y:0.#} off={offset:0.#} frac={fraction:0.###}");
+            Dbg($"PAGE i={i} old={oldHeight:0.#} new={height:0.#} y={top:0.#} off={offset:0.#} frac={fraction:0.###}");
             shift += (height - oldHeight) * fraction;
             changed++;
         }
@@ -1778,8 +2032,7 @@ public partial class ReaderView : UserControl
             return;
         }
 
-        // 跨度太大时不认为是「页面落定」：容器被回收后换了身份、整章重排都可能
-        // 让它跳一下，这时只重取基准。
+        // 跨度太大时不认为是「页面落定」：整章重排、页面换身份都可能让它跳一下，这时只重取基准。
         if (Math.Abs(shift) > 4000)
         {
             Dbg($"DROP changed={changed} shift={shift:0.#} off={offset:0.#} first={_stripWindowFirst} last={_stripWindowLast} ext={WebtoonScroll.Extent.Height:0.#}");
@@ -1814,7 +2067,7 @@ public partial class ReaderView : UserControl
     }
 
     /// <summary>把某一页钉在视口顶边：跳页与恢复进度之后，等上方页面落定再交回常规补偿。</summary>
-    private void HoldPageAtTop(int stripIndex, Control container)
+    private void HoldPageAtTop(int stripIndex)
     {
         _holdIndex = stripIndex;
         _holdUntil = DateTime.UtcNow.AddSeconds(60);
@@ -2823,7 +3076,13 @@ public partial class ReaderView : UserControl
     /// </summary>
     private void UpdateStripWindow(ReaderViewModel vm, double offset, double viewport)
     {
-        var count = WebtoonItems.ItemCount;
+        if (_stripResetPending)
+        {
+            // 刚换了话、偏移量还没归零：见 OnStripChanged 的 Reset 分支。
+            return;
+        }
+
+        var count = vm.Strip.Count;
         if (count == 0 || viewport < 80)
         {
             // 首次布局之前视口尺寸为零；此时做窗口化会把所有页面一次性加载。
@@ -2837,23 +3096,14 @@ public partial class ReaderView : UserControl
         var bottom = offset + viewport;
         var first = -1;
         var last = -1;
-        Control? firstContainer = null;
-        var sawUnlaidOut = false;
 
-        for (var i = 0; i < count; i++)
+        // 每页的位置由条带几何给出，从视口顶部所在的那一页往后走即可。
+        for (var i = Math.Max(0, StripPanel.IndexAt(top)); i < count; i++)
         {
-            if (WebtoonItems.ContainerFromIndex(i) is not Control container)
-            {
-                continue;
-            }
-
-            var y = container.Bounds.Y;
-            var h = container.Bounds.Height;
+            var y = StripPanel.OffsetOf(i);
+            var h = StripPanel.HeightOf(i);
             if (h <= 1)
             {
-                // 尚未参与布局的容器高度为 0：若把它算进可见范围，
-                // 首帧会把整话一次性算成「在视口内」，预加载页数就形同虚设。
-                sawUnlaidOut = true;
                 continue;
             }
 
@@ -2873,7 +3123,6 @@ public partial class ReaderView : UserControl
             if (first < 0)
             {
                 first = i;
-                firstContainer = container;
             }
 
             last = i;
@@ -2881,43 +3130,21 @@ public partial class ReaderView : UserControl
 
         if (first < 0)
         {
-            // 整条带都还没布局：等布局完成再算，否则界面会一直空着。
+            // 视口落在条带之外（换话、条带刚重建）：等布局完成再算，否则界面会一直空着。
             ArmWindowLayoutRetry(vm);
             return;
         }
 
-        if (sawUnlaidOut)
-        {
-            // 视口里有容器还没量出高度，这次算出的范围可能少了读者正要看的页。
-            ArmWindowLayoutRetry(vm);
-        }
-        else
-        {
-            _windowLayoutRetries = 0;
-        }
+        _windowLayoutRetries = 0;
+
+        // 先把视口附近的控件建出来：它们才是真正画出页面的东西。
+        RealizeStripRange(vm, Math.Max(0, first - 1), Math.Min(count - 1, last + 3));
 
         // 标签必须描述位于视口顶部的页面，而不是预加载窗口的第一页
         // （那一页在屏幕上方还差一屏多，导致计数延迟）。
         var visible = first;
-        Control? visibleContainer = firstContainer;
-        for (var i = first; i <= last; i++)
-        {
-            if (WebtoonItems.ContainerFromIndex(i) is not Control probe)
-            {
-                continue;
-            }
-
-            if (probe.Bounds.Y + probe.Bounds.Height > offset + 2)
-            {
-                visible = i;
-                visibleContainer = probe;
-                break;
-            }
-        }
-
-        var intra = visibleContainer is { Bounds.Height: > 1 } fc
-            ? Math.Clamp((offset - fc.Bounds.Y) / fc.Bounds.Height, 0, 1)
-            : 0;
+        var visibleHeight = Math.Max(1, StripPanel.HeightOf(first));
+        var intra = Math.Clamp((offset - StripPanel.OffsetOf(first)) / visibleHeight, 0, 1);
 
         vm.SetStripPosition(visible, intra);
 
@@ -3062,6 +3289,14 @@ public partial class ReaderView : UserControl
         if (ahead < 0)
         {
             ahead = 0;
+        }
+
+        // 预读窗口同时就是要常驻内存的解码页数：一页 1100x2800 的条漫位图约 12MB，
+        // 预读 20 页就是 240MB，滚动时再叠上进来的页，RSS 会被顶到几百 MB。
+        // 12 页足够覆盖一次快速下滑，同时把阅读器的常驻上限压在 150MB 上下。
+        if (ahead > 12)
+        {
+            ahead = 12;
         }
 
         var loadFrom = Math.Max(first - 1, 0);

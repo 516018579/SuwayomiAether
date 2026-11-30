@@ -1,7 +1,10 @@
+using System;
+using System.Linq;
 using System.ComponentModel;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
@@ -9,6 +12,7 @@ using Avalonia.Media.Transformation;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Suwayomi.Client.Models;
+using Suwayomi.Client.Services;
 using Suwayomi.Client.ViewModels;
 
 namespace Suwayomi.Client.Views;
@@ -18,6 +22,11 @@ public partial class LibraryView : UserControl
     public LibraryView()
     {
         InitializeComponent();
+
+
+        // 书架每行几张卡片由宽度决定（卡片 164 + 右间距 20 = 184）：
+        // 行数变了要重建 Rows，否则虚拟化列表的行宽和实际列数对不上。
+        // SizeChanged 在首次布局后触发，所以不用另外给初值。
 
         // 以隧道方式并开启 handledEventsToo：SelectableTextBlock 会为自身的文本选择吞掉指针按下事件，
         // 因此标题上普通的 XAML 事件处理器永远不会被触发。
@@ -276,5 +285,15 @@ public partial class LibraryView : UserControl
         {
             vm.ShowCopied(text);
         }
+    }
+
+    private void OnCardsGridSizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        if (DataContext is not LibraryViewModel vm || e.NewSize.Width <= 0)
+        {
+            return;
+        }
+
+        vm.Columns = Math.Max(2, (int)(e.NewSize.Width / 184));
     }
 }

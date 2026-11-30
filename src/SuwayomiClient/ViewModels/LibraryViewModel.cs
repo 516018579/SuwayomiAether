@@ -17,6 +17,13 @@ public partial class LibraryViewModel : ViewModelBase
     private readonly List<Manga> _all = [];
     private bool _loaded;
 
+    // 「继续阅读」要的那一条历史对服务端来说是一次带排序的全表查询（实测 1.3–2.3 秒），
+    // 每次点击都现查会让按钮像卡住了一样。这里在书架加载时就先查一次留着，
+    // 点击时直接用；读完一话回到书架时再用阅读器自己的进度覆盖缓存，保证不会指向旧位置。
+    private IReadOnlyList<Services.SuwayomiApi.ChapterHistoryItem>? _historyCache;
+    private System.DateTime _historyCacheAt;
+    private System.Threading.Tasks.Task<IReadOnlyList<Services.SuwayomiApi.ChapterHistoryItem>>? _historyFetchTask;
+
     public LibraryViewModel(MainWindowViewModel shell)
     {
         _noticeTimer = new Avalonia.Threading.DispatcherTimer(
@@ -170,6 +177,42 @@ public partial class LibraryViewModel : ViewModelBase
 
     public ObservableCollection<Manga> Items { get; } = [];
 
+    /// <summary>卡片按行分组后的视图：外层列表只虚拟化行，行内是普通 StackPanel。</summary>
+    public ObservableCollection<MangaRow> Rows { get; } = [];
+
+    private int _columns = 6;
+
+    /// <summary>每行几张卡片；视图量出可用宽度后推进来。</summary>
+    public int Columns
+    {
+        get => _columns;
+        set
+        {
+            if (value < 1 || value == _columns)
+            {
+                return;
+            }
+
+            _columns = value;
+            RebuildRows();
+        }
+    }
+
+    private void RebuildRows()
+    {
+        Rows.Clear();
+        for (var i = 0; i < Items.Count; i += _columns)
+        {
+            var row = new List<Manga>(_columns);
+            for (var j = i; j < Items.Count && row.Count < _columns; j++)
+            {
+                row.Add(Items[j]);
+            }
+
+            Rows.Add(new MangaRow(row));
+        }
+    }
+
     public ObservableCollection<string> Categories { get; } = ["全部"];
 
     public IReadOnlyList<string> SortOptions { get; }
@@ -304,6 +347,9 @@ public partial class LibraryViewModel : ViewModelBase
             ApplyFilter();
             RaiseDataSourceBadges();
 
+            // 书架出来就去预热「继续阅读」要用的那条历史（用户点击时通常已经回来了）。
+            WarmHistory();
+
             foreach (var manga in _all)
             {
                 _ = manga.EnsureCoverAsync();
@@ -405,6 +451,8 @@ public partial class LibraryViewModel : ViewModelBase
             Items.Add(manga);
         }
 
+        RebuildRows();
+
         IsEmpty = Items.Count == 0;
         OnPropertyChanged(nameof(Items));
     }
@@ -425,13 +473,94 @@ public partial class LibraryViewModel : ViewModelBase
     /// 「继续阅读」：取服务端历史里最新的一条，直接接着读那一话；没有历史（演示源、
     /// 服务端没数据或连不上）时退回当前推荐那本的详情页，点了不会没反应。
     /// </summary>
+    /// <summary>在后台把「继续阅读」要用的历史查好；失败就安静地等用户点击时再试。</summary>
+    private void WarmHistory()
+    {
+        try
+        {
+            _ = System.Threading.Tasks.Task.Run(async () =>
+            {
+                try
+                {
+                    await EnsureHistoryAsync(force: false).ConfigureAwait(true);
+                }
+                catch (Exception)
+                {
+                    // 服务端不可用：留给点击时再失败一次，界面会退化到推荐书目。
+                }
+            });
+        }
+        catch (Exception)
+        {
+            // 启动阶段线程池不给排程也不影响主流程。
+        }
+    }
+
+    /// <summary>
+    /// 缓存 90 秒内的历史；过期或强制时向服务端要一次，并发调用合并到同一个请求上。
+    /// </summary>
+    private async Task<IReadOnlyList<Services.SuwayomiApi.ChapterHistoryItem>> EnsureHistoryAsync(bool force)
+    {
+        if (!force && _historyCache is { } cached &&
+            System.DateTime.UtcNow - _historyCacheAt < System.TimeSpan.FromSeconds(90))
+        {
+            return cached;
+        }
+
+        if (_historyFetchTask is { } inFlight)
+        {
+            return await inFlight.ConfigureAwait(true);
+        }
+
+        _historyFetchTask = FetchHistoryAsync();
+        try
+        {
+            return await _historyFetchTask.ConfigureAwait(true);
+        }
+        finally
+        {
+            _historyFetchTask = null;
+        }
+    }
+
+    private async Task<IReadOnlyList<Services.SuwayomiApi.ChapterHistoryItem>> FetchHistoryAsync()
+    {
+        _shell.Api.Configure(_shell.Settings.ServerUrl, _shell.Settings.Username, _shell.Settings.Password);
+        var rows = await _shell.Api.GetHistoryAsync(1).ConfigureAwait(true);
+        _historyCache = rows;
+        _historyCacheAt = System.DateTime.UtcNow;
+        return rows;
+    }
+
+    /// <summary>
+    /// 阅读器退出时把「刚刚读到哪」写回缓存：用户最常见的操作就是读完一话回到书架再点
+    /// 「继续阅读」，这一步不该再去等服务端那 1～2 秒，也不能指回上一次的位置。
+    /// </summary>
+    public void RecordContinue(Manga manga, Chapter chapter, int page)
+    {
+        _historyCache =
+        [
+            new Services.SuwayomiApi.ChapterHistoryItem(
+                chapter.Id,
+                chapter.Name,
+                chapter.ChapterNumber,
+                chapter.PageCount,
+                manga.Id,
+                manga.Title,
+                manga.CoverSource,
+                null,
+                page,
+                System.DateTimeOffset.UtcNow)
+        ];
+        _historyCacheAt = System.DateTime.UtcNow;
+    }
+
     [RelayCommand]
     private async Task ContinueLatestAsync()
     {
         try
         {
-            _shell.Api.Configure(_shell.Settings.ServerUrl, _shell.Settings.Username, _shell.Settings.Password);
-            var rows = await _shell.Api.GetHistoryAsync(1).ConfigureAwait(true);
+            var rows = await EnsureHistoryAsync(force: false).ConfigureAwait(true);
             var row = rows.Count > 0 ? rows[0] : null;
             if (row is not null)
             {
@@ -586,4 +715,12 @@ public class HeroSlide
     public HeroSlide(Manga manga) => Manga = manga;
 
     public Manga Manga { get; }
+}
+
+/// <summary>书架网格的一行。只为虚拟化服务，卡片本身仍是 <see cref="Manga"/>。</summary>
+public sealed class MangaRow
+{
+    public MangaRow(IReadOnlyList<Manga> cards) => Cards = cards;
+
+    public IReadOnlyList<Manga> Cards { get; }
 }

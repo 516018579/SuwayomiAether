@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
@@ -19,7 +20,11 @@ namespace Suwayomi.Client.Services;
 /// </summary>
 public static class CaptionHints
 {
-    private static readonly HashSet<WindowCaptionButtons> Hooked = new();
+    // 这些按钮组挂在页面自己的子树里（阅读器的沉浸式标题栏也有三连按钮）。
+    // 用弱键表登记，避免静态集合把已经离开视觉树的页面连同整棵视觉子树一起钉在内存里。
+    private static readonly ConditionalWeakTable<WindowCaptionButtons, object> Hooked = new();
+
+    private static readonly object HookMarker = new();
 
     /// <summary>清空 <paramref name="root"/> 子树里三连按钮的提示，返回看到的按钮组数量。</summary>
     private static int Clear(Visual root)
@@ -38,8 +43,9 @@ public static class CaptionHints
                 Tooltip.SetShowDelay(control, TimeSpan.FromDays(1));
             }
 
-            if (Hooked.Add(group))
+            if (!Hooked.TryGetValue(group, out _))
             {
+                Hooked.Add(group, HookMarker);
                 // 鼠标每次进入按钮都会走隧道事件：进按钮之前先把文案清掉，
                 // 这样即使 Arc 因为窗口状态变化重新写了文案，也不会弹出提示。
                 group.AddHandler(
@@ -61,11 +67,12 @@ public static class CaptionHints
             return;
         }
 
+        var weakRoot = new WeakReference<Visual>(root);
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
         var tries = 0;
         timer.Tick += (_, _) =>
         {
-            if (Clear(root) > 0 || ++tries > 120)
+            if (!weakRoot.TryGetTarget(out var target) || Clear(target) > 0 || ++tries > 120)
             {
                 timer.Stop();
             }

@@ -229,6 +229,48 @@
     </Style>
   </UserControl.Styles>
 
+  <UserControl.Resources>
+    <!-- 条带每一页的模板：ReaderView 只把它实例化到视口附近的位置，范围外的控件会被摘掉回收，
+         所以这里不能依赖「所有页都已经存在」。章节缝标签钉成固定高度，条带几何才好按公式算。 -->
+    <DataTemplate x:Key="StripItemTemplate" x:DataType="vm:StripPage">
+      <StackPanel>
+        <Border IsVisible="{Binding IsChapterStart}" Margin="0,30,0,24" Height="33"
+                HorizontalAlignment="Center" CornerRadius="999"
+                Background="{DynamicResource ReaderChipBrush}" BorderBrush="{DynamicResource ReaderChipBorderBrush}" BorderThickness="1"
+                Padding="18,8">
+          <TextBlock Text="{Binding ChapterHeading}" FontSize="12.5"
+                     Foreground="{DynamicResource TextSecondaryBrush}" />
+        </Border>
+        <controls:PageSurface Aspect="{Binding Aspect}" HorizontalAlignment="Center"
+                              MaxWidth="920">
+          <Border Classes="pagewrap" Background="{DynamicResource ReaderPageFillBrush}" ClipToBounds="True">
+            <Panel>
+              <Border IsVisible="{Binding IsLoadingImage}" Background="{DynamicResource ReaderSkeletonBrush}" ClipToBounds="True" IsHitTestVisible="False">
+                <controls:Skeleton Margin="26" Corner="10"
+                                   BaseColor="{DynamicResource ReaderSkeletonInnerColor}"
+                                   SheenColor="{DynamicResource ReaderSkeletonSheenColor}" />
+              </Border>
+              <Image Source="{Binding Image}" Stretch="Fill" Loaded="OnStripImageLoaded" />
+              <arc:Button Classes="icon pageretry" Classes.show="{Binding LoadFailed}" Variant="Ghost"
+                          HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,10,10,0"
+                          Command="{Binding RetryImageCommand}"
+                          arc:Tooltip.Tip="重新加载这一页">
+                <lucide:LucideIcon Kind="RefreshCw" Size="15" Classes.spin="{Binding IsRetrying}" />
+              </arc:Button>
+            </Panel>
+          </Border>
+          <controls:TranslationOverlay Translation="{Binding Translation}"
+                                      Page="{Binding}"
+                                      MenuRequested="OnOverlayMenuRequested"
+                                      ShowOriginal="{Binding $parent[UserControl].DataContext.ShowOriginal}"
+                                      BubbleOpacity="{Binding $parent[UserControl].DataContext.Ai.BubbleOpacity}"
+                                      FontScale="{Binding $parent[UserControl].DataContext.Ai.FontScale}"
+                                      IsVisible="{Binding $parent[UserControl].DataContext.ShowOverlay}" />
+        </controls:PageSurface>
+      </StackPanel>
+  </DataTemplate>
+  </UserControl.Resources>
+
   <Grid x:Name="Root" RowDefinitions="*" Background="{DynamicResource BgDeepBrush}">
 
     <!-- ============================================ 条漫：纵向条带 -->
@@ -236,50 +278,7 @@
                     Orientation="Vertical" HorizontalScrollBarVisibility="Disabled"
                     OverlayScrollbarMode="Auto"
                     ScrollChanged="WebtoonScroll_ScrollChanged" Background="{DynamicResource ReaderStageBrush}">
-      <ItemsControl x:Name="WebtoonItems" ItemsSource="{Binding Strip}">
-        <ItemsControl.ItemsPanel>
-          <ItemsPanelTemplate>
-            <StackPanel Orientation="Vertical" />
-          </ItemsPanelTemplate>
-        </ItemsControl.ItemsPanel>
-        <ItemsControl.ItemTemplate>
-          <DataTemplate x:DataType="vm:StripPage">
-            <StackPanel>
-              <Border IsVisible="{Binding IsChapterStart}" Margin="0,30,0,24"
-                      HorizontalAlignment="Center" CornerRadius="999"
-                      Background="{DynamicResource ReaderChipBrush}" BorderBrush="{DynamicResource ReaderChipBorderBrush}" BorderThickness="1"
-                      Padding="18,8">
-                <TextBlock Text="{Binding ChapterHeading}" FontSize="12.5"
-                           Foreground="{DynamicResource TextSecondaryBrush}" />
-              </Border>
-              <controls:PageSurface Aspect="{Binding Aspect}" HorizontalAlignment="Center"
-                                    MaxWidth="920">
-                <Border Classes="pagewrap" Background="{DynamicResource ReaderPageFillBrush}" ClipToBounds="True">
-                  <Panel>
-                    <Border IsVisible="{Binding IsLoadingImage}" Background="{DynamicResource ReaderSkeletonBrush}">
-                      <Border Background="{DynamicResource ReaderSkeletonInnerBrush}" CornerRadius="10" Margin="26" />
-                    </Border>
-                    <Image Source="{Binding Image}" Stretch="Fill" Loaded="OnStripImageLoaded" />
-                    <arc:Button Classes="icon pageretry" Classes.show="{Binding LoadFailed}" Variant="Ghost"
-                                HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,10,10,0"
-                                Command="{Binding RetryImageCommand}"
-                                arc:Tooltip.Tip="重新加载这一页">
-                      <lucide:LucideIcon Kind="RefreshCw" Size="15" Classes.spin="{Binding IsRetrying}" />
-                    </arc:Button>
-                  </Panel>
-                </Border>
-                <controls:TranslationOverlay Translation="{Binding Translation}"
-                                            Page="{Binding}"
-                                            MenuRequested="OnOverlayMenuRequested"
-                                            ShowOriginal="{Binding $parent[ItemsControl].DataContext.ShowOriginal}"
-                                            BubbleOpacity="{Binding $parent[ItemsControl].DataContext.Ai.BubbleOpacity}"
-                                            FontScale="{Binding $parent[ItemsControl].DataContext.Ai.FontScale}"
-                                            IsVisible="{Binding $parent[ItemsControl].DataContext.ShowOverlay}" />
-              </controls:PageSurface>
-            </StackPanel>
-          </DataTemplate>
-        </ItemsControl.ItemTemplate>
-      </ItemsControl>
+      <controls:WebtoonStripPanel x:Name="StripPanel" />
     </arc:ScrollArea>
 
     <!-- ============================================ 条漫：内嵌网页实现
@@ -308,8 +307,10 @@
       <Border Classes="pagewrap" CornerRadius="3" ClipToBounds="True" Background="{DynamicResource ReaderPageFillBrush}"
               BoxShadow="0 24 70 0 #33000000">
         <Panel>
-          <Border IsVisible="{Binding CurrentPage.IsLoadingImage}" Background="{DynamicResource ReaderSkeletonBrush}">
-            <Border Background="{DynamicResource ReaderSkeletonInnerBrush}" CornerRadius="10" Margin="26" />
+          <Border IsVisible="{Binding CurrentPage.IsLoadingImage}" Background="{DynamicResource ReaderSkeletonBrush}" ClipToBounds="True" IsHitTestVisible="False">
+            <controls:Skeleton Margin="26" Corner="10"
+                               BaseColor="{DynamicResource ReaderSkeletonInnerColor}"
+                               SheenColor="{DynamicResource ReaderSkeletonSheenColor}" />
           </Border>
           <Image Source="{Binding CurrentPage.Image}" Stretch="Fill" />
           <arc:Button Classes="icon pageretry" Classes.show="{Binding CurrentPage.LoadFailed}" Variant="Ghost"
@@ -336,8 +337,10 @@
         <Border Classes="pagewrap" CornerRadius="3" ClipToBounds="True" Background="{DynamicResource ReaderPageFillBrush}"
                 BoxShadow="0 20 60 0 #33000000">
           <Panel>
-            <Border IsVisible="{Binding CurrentPage.IsLoadingImage}" Background="{DynamicResource ReaderSkeletonBrush}">
-              <Border Background="{DynamicResource ReaderSkeletonInnerBrush}" CornerRadius="10" Margin="26" />
+            <Border IsVisible="{Binding CurrentPage.IsLoadingImage}" Background="{DynamicResource ReaderSkeletonBrush}" ClipToBounds="True" IsHitTestVisible="False">
+              <controls:Skeleton Margin="26" Corner="10"
+                                 BaseColor="{DynamicResource ReaderSkeletonInnerColor}"
+                                 SheenColor="{DynamicResource ReaderSkeletonSheenColor}" />
             </Border>
             <Image Source="{Binding CurrentPage.Image}" Stretch="Fill" />
           </Panel>
@@ -357,8 +360,10 @@
         <Border Classes="pagewrap" CornerRadius="3" ClipToBounds="True" Background="{DynamicResource ReaderPageFillBrush}"
                 BoxShadow="0 20 60 0 #33000000">
           <Panel>
-            <Border IsVisible="{Binding SpreadRight.IsLoadingImage}" Background="{DynamicResource ReaderSkeletonBrush}">
-              <Border Background="{DynamicResource ReaderSkeletonInnerBrush}" CornerRadius="10" Margin="26" />
+            <Border IsVisible="{Binding SpreadRight.IsLoadingImage}" Background="{DynamicResource ReaderSkeletonBrush}" ClipToBounds="True" IsHitTestVisible="False">
+              <controls:Skeleton Margin="26" Corner="10"
+                                 BaseColor="{DynamicResource ReaderSkeletonInnerColor}"
+                                 SheenColor="{DynamicResource ReaderSkeletonSheenColor}" />
             </Border>
             <Image Source="{Binding SpreadRight.Image}" Stretch="Fill" />
             <arc:Button Classes="icon pageretry" Classes.show="{Binding SpreadRight.LoadFailed}" Variant="Ghost"
@@ -639,19 +644,25 @@
                    Foreground="{DynamicResource TextTertiaryBrush}" />
       </StackPanel>
     </Border>
-<!-- 完全没有页面：页码列表请求失败，或图源确实没有页面。
-         没有这段，阅读器就是一个空洞的黑色矩形，无路可退。 -->
-    <Border ZIndex="21" IsVisible="{Binding HasNoPages}" Background="{DynamicResource ReaderScrimBrush}">
-      <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="14" MaxWidth="360">
+<!-- 本话页面列表请求失败，或图源确实没有页面：给出原因和「重试」，不让读者困在
+         一个没有内容的黑色矩形里。请求进行中不出现这一层（由上面的跳页遮罩负责）。 -->
+    <Border ZIndex="21" IsVisible="{Binding ShowLoadProblem}" Background="{DynamicResource ReaderScrimBrush}">
+      <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="14" MaxWidth="380" Margin="24,0">
         <lucide:LucideIcon Kind="TriangleAlert" Size="26" HorizontalAlignment="Center"
                            Foreground="{DynamicResource TextTertiaryBrush}" />
+        <TextBlock Text="这一话加载失败" Classes="caption" HorizontalAlignment="Center"
+                   Foreground="{DynamicResource TextSecondaryBrush}" IsVisible="{Binding HasError}" />
         <TextBlock Text="这一话没有可显示的页面" Classes="caption" HorizontalAlignment="Center"
-                   Foreground="{DynamicResource TextSecondaryBrush}" />
+                   Foreground="{DynamicResource TextSecondaryBrush}" IsVisible="{Binding !HasError}" />
         <TextBlock Text="{Binding Error}" Classes="micro" TextWrapping="Wrap" TextAlignment="Center"
                    HorizontalAlignment="Center" IsVisible="{Binding HasError}"
                    Foreground="{DynamicResource DangerBrush}" />
+        <TextBlock Text="可能是服务器或图源暂时不可用，稍后重试即可。" Classes="micro"
+                   TextAlignment="Center" HorizontalAlignment="Center" TextWrapping="Wrap"
+                   Foreground="{DynamicResource TextTertiaryBrush}" IsVisible="{Binding HasError}" />
         <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center">
-          <arc:Button Classes="retry" Variant="Secondary" Size="Small" Command="{Binding ReloadChapterCommand}">
+          <arc:Button Classes="retry" Variant="Secondary" Size="Small"
+                      Command="{Binding ReloadChapterCommand}" IsEnabled="{Binding !IsBusy}">
             <StackPanel Orientation="Horizontal" Spacing="7">
               <lucide:LucideIcon Kind="RefreshCw" Size="13" />
               <TextBlock Text="重试" FontSize="12" VerticalAlignment="Center" />

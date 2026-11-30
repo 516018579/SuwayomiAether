@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Linq;
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
@@ -21,6 +22,8 @@ public partial class App : Application
         // 不一起同步的话标题栏那个开关会以为当前是浅色，图标与点击结果都会反掉。
         AppTheme.Apply(SettingsStore.Load().Appearance.Theme);
 
+        StartMemoryTrace();
+
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             var shell = new MainWindowViewModel();
@@ -39,6 +42,31 @@ public partial class App : Application
 
         base.OnFrameworkInitializationCompleted();
 
+    }
+
+    private static Avalonia.Threading.DispatcherTimer? _memoryTraceTimer;
+
+    /// <summary>
+    /// SUWAYOMI_MEMTRACE=1 时每 2 秒把进程 RSS、托管堆和图片内存缓存的实际位图总量写进
+    /// /tmp/memtrace.log，用来把「内存涨在图片缓存里还是涨在渲染层」分开来看。
+    /// </summary>
+    private static void StartMemoryTrace()
+    {
+        if (Environment.GetEnvironmentVariable("SUWAYOMI_MEMTRACE") != "1")
+        {
+            return;
+        }
+
+        _memoryTraceTimer = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        _memoryTraceTimer.Tick += (_, _) =>
+        {
+            using var process = System.Diagnostics.Process.GetCurrentProcess();
+            var (entries, alive, bytes) = ImageCache.MemoryStats();
+            ImageCache.Trace(
+                $"rss={process.WorkingSet64 / 1048576}MB managed={GC.GetTotalMemory(false) / 1048576}MB " +
+                $"cache={bytes / 1048576}MB({alive}alive/{entries}entries)");
+        };
+        _memoryTraceTimer.Start();
     }
 
     /// <summary>
@@ -119,3 +147,4 @@ public partial class App : Application
         }
     }
 }
+

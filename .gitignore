@@ -27,3 +27,7 @@ tools/AetherTools/
 # OS noise
 Thumbs.db
 desktop.ini
+
+# Machine-local NuGet overrides (original Windows config stays in git history)
+nuget.config
+nuget.config.windows-orig

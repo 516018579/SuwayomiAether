@@ -1003,7 +1003,17 @@ public partial class ReaderViewModel : ViewModelBase
     /// <summary>本话确实没有任何可显示的页面（请求已结束）。</summary>
     public bool HasNoPages => !IsPagesLoading && Pages.Count == 0;
 
-    partial void OnIsPagesLoadingChanged(bool value) => OnPropertyChanged(nameof(HasNoPages));
+    /// <summary>
+    /// 需要盖住阅读区、给出「失败原因 + 重试」的情形：请求报错，或图源确实返回了空列表。
+    /// 只在请求结束后成立——请求进行中由跳页遮罩负责，两层同时出现会闪一下。
+    /// </summary>
+    public bool ShowLoadProblem => !IsPagesLoading && (HasError || Pages.Count == 0);
+
+    partial void OnIsPagesLoadingChanged(bool value)
+    {
+        OnPropertyChanged(nameof(HasNoPages));
+        OnPropertyChanged(nameof(ShowLoadProblem));
+    }
 
     [RelayCommand]
     private async Task SetModeAsync(string? mode)
@@ -1117,6 +1127,7 @@ public partial class ReaderViewModel : ViewModelBase
         // 以前这段时间会渲染成一个全黑的空阅读器。
         IsJumping = true;
         ClearError();
+        OnPropertyChanged(nameof(ShowLoadProblem));
 
         try
         {
@@ -1198,7 +1209,22 @@ public partial class ReaderViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
+            // 换话失败时不能把上一话的内容留在屏幕上：这时 Chapter 已经是新的一话，
+            // 页码列表、条带和页数轨道却还是旧的。撤掉遮罩后读者会看到「标题换了、
+            // 内容没换」的错位画面，而且旧页面会把空态层整个挡住，连错误都看不见。
+            // 所以这里清空本话内容，交给失败遮罩显示原因和重试按钮。
+            Pages.Clear();
+            Strip.Clear();
+            _trackChapter = -1;
+            TrackPages = [];
+            TrackIndex = 0;
+            _startPage = 0;
+            CurrentPage = null;
+            CurrentTranslation = null;
+            CurrentIndex = 0;
             Error = ex.Message;
+            OnPropertyChanged(nameof(HasNoPages));
+            OnPropertyChanged(nameof(ShowLoadProblem));
         }
         finally
         {

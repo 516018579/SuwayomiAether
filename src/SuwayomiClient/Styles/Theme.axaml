@@ -94,6 +94,9 @@
       <SolidColorBrush x:Key="ReaderPageFillBrush" Color="#0B0D13" />
       <SolidColorBrush x:Key="ReaderSkeletonBrush" Color="#0D1118" />
       <SolidColorBrush x:Key="ReaderSkeletonInnerBrush" Color="#151A24" />
+      <!-- 阅读页骨架的调色：底色跟随里层块，扫光在深色底上用白色提亮 -->
+      <Color x:Key="ReaderSkeletonInnerColor">#FF151A24</Color>
+      <Color x:Key="ReaderSkeletonSheenColor">#24FFFFFF</Color>
       <SolidColorBrush x:Key="ReaderPillBrush" Color="#14FFFFFF" />
       <SolidColorBrush x:Key="ReaderPillHoverBrush" Color="#24FFFFFF" />
       <SolidColorBrush x:Key="ReaderPillBorderBrush" Color="#0FFFFFFF" />
@@ -210,6 +213,9 @@
       <SolidColorBrush x:Key="ReaderPageFillBrush" Color="#FFFFFF" />
       <SolidColorBrush x:Key="ReaderSkeletonBrush" Color="#E7EAF1" />
       <SolidColorBrush x:Key="ReaderSkeletonInnerBrush" Color="#F1F3F8" />
+      <!-- 浅色底上反过来用淡黑扫光，白色高光在纸面上看不出来 -->
+      <Color x:Key="ReaderSkeletonInnerColor">#FFF1F3F8</Color>
+      <Color x:Key="ReaderSkeletonSheenColor">#1C000000</Color>
       <SolidColorBrush x:Key="ReaderPillBrush" Color="#0F000000" />
       <SolidColorBrush x:Key="ReaderPillHoverBrush" Color="#1F000000" />
       <SolidColorBrush x:Key="ReaderPillBorderBrush" Color="#14000000" />

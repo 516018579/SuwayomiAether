@@ -402,6 +402,10 @@ public partial class MainWindowViewModel : ViewModelBase
         {
             case ReaderViewModel reader:
                 reader.PersistProgress();
+                if (reader.Chapter is { } continueChapter)
+                {
+                    Library.RecordContinue(reader.Manga, continueChapter, reader.CurrentIndex);
+                }
                 // 从阅读器退出：先让详情页在全屏布局里淡入，等阅读器淡得差不多了
                 // 再收回侧栏与标题栏。这样被挤压的只有阅读器自己，不会两页一起变形。
                 OpenManga(reader.Manga, restoreChrome: false);
