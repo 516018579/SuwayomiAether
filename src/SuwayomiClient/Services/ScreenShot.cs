@@ -1,50 +1,116 @@
 using System;
 using System.IO;
 using System.Runtime.InteropServices;
+using Avalonia;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using SkiaSharp;
 
 namespace Suwayomi.Client.Services;
 
 /// <summary>
-/// 截取窗口客户区里的一块矩形，返回 PNG 字节。
+/// 截图翻译的取样源。两条路径分开，各有各的理由：
 ///
-/// 为什么读屏幕像素而不是把可视化树渲染到 RenderTargetBitmap：条漫切到网页渲染时，
-/// 内嵌的 WebView2 是一块独立的原生表面，渲染树里没有它的像素；而截图翻译要的正是
-/// 「用户此刻看到的那一块画面」，屏幕像素两边都包含。
-/// 坐标按客户区 DIP 传入，像素尺寸按窗口缩放系数换算；进程是 PerMonitorV2，
-/// 客户区原点、物理像素都直接对应，不需要再做 DPI 换算。
+/// 1. 原生渲染（图片、文字、遮罩）走 <see cref="RenderTargetBitmap"/>：纯托管，跨平台、
+///    免屏幕录制权限、不受窗口遮挡影响，画出来就是可控的分辨率。
+///
+/// 2. 网页渲染时的内嵌 WebView2 是独立原生表面，不在 Avalonia 的渲染树里，
+///    <see cref="RenderTargetBitmap"/> 只能画出一块空白。所以这条路读屏幕像素，
+///    和最早的做法一致：Windows 走 GDI 的 BitBlt + GetDIBits；其它平台不实现，
+///    由调用方提示「不支持网页截图」。
+///
+/// 所有失败都返回 null，绝不往外抛：早先这里 macOS 上也去打 user32/gdi32，
+/// 按一下按钮就 DllNotFoundException 把主线程 abort 掉。现在每个 P/Invoke 入口都
+/// 用平台判断挡住，非 Windows 根本不会走到那段代码。
 /// </summary>
 public static class ScreenShot
 {
-    private const int SrcCopy = 0x00CC0020;
-    private const int CaptureBlt = 0x40000000;
-    private const uint DibRgbColors = 0;
-
     /// <summary>
-    /// 从窗口客户区的 (xDIP, yDIP) 起截取 wDIP×hDIP 一块，返回 PNG 字节；失败返回 null。
+    /// 把 <paramref name="visual"/> 这一块（DIP 尺寸 <paramref name="size"/>）渲染成 PNG。
+    ///
+    /// 位图按 <paramref name="scale"/> 建物理像素，DPI 也设成同倍率，绘制时坐标仍是 DIP、
+    /// 栅格化时按倍率放大，OCR 看到的字号和屏幕上一致（不会先画小再拉糊）。
     /// </summary>
-    public static byte[]? Capture(IntPtr window, double scale, int xDip, int yDip, int wDip, int hDip)
+    public static byte[]? Capture(Visual visual, Size size, double scale)
     {
-        if (window == IntPtr.Zero || wDip <= 0 || hDip <= 0)
+        if (size.Width <= 0 || size.Height <= 0 || visual is not { IsVisible: true })
         {
             return null;
         }
 
-        if (scale <= 0 || double.IsNaN(scale))
+        if (scale <= 0 || double.IsNaN(scale) || double.IsInfinity(scale))
         {
             scale = 1;
         }
 
-        var origin = new Point32();
-        if (!ClientToScreen(window, ref origin))
+        var pixelSize = new PixelSize(
+            Math.Max(1, (int)Math.Round(size.Width * scale)),
+            Math.Max(1, (int)Math.Round(size.Height * scale)));
+
+        try
+        {
+            using var bitmap = new RenderTargetBitmap(pixelSize, new Vector(96 * scale, 96 * scale));
+
+            // 必须用 RenderTargetBitmap.Render 走整棵渲染树。早先试过在
+            // CreateDrawingContext 里自己调用 visual.Render(context)：那只会画控件自身
+            // 那一层（UserControl 自身没有内容），子控件里的图片、文字全是空白，
+            // 实测出来一张 2880x1800 的纯白图。
+            bitmap.Render(visual);
+
+            using var stream = new MemoryStream();
+            bitmap.Save(stream);
+            stream.Position = 0;
+
+            // 渲染树里透明的地方 PNG 里是 0 alpha，OCR 会当成白字黑底读不出来：
+            // 解出来先垫一层不透明白底，再压上画面。
+            using var decoded = SKBitmap.Decode(stream);
+            if (decoded is null)
+            {
+                return null;
+            }
+
+            var info = new SKImageInfo(decoded.Width, decoded.Height, SKColorType.Bgra8888, SKAlphaType.Opaque);
+            using var flat = new SKBitmap(info);
+            using (var canvas = new SKCanvas(flat))
+            {
+                canvas.Clear(SKColors.White);
+                canvas.DrawBitmap(decoded, 0, 0);
+            }
+
+            return Encode(flat);
+        }
+        catch (Exception)
+        {
+            // 视觉树正在重建、后端异常：按「截不到」处理。
+            return null;
+        }
+    }
+
+    /// <summary>网页模式截图是否可用：只支持 Windows 上的 WebView2 抓屏。</summary>
+    public static bool IsScreenCaptureSupported => OperatingSystem.IsWindows();
+
+    /// <summary>
+    /// 从屏幕上抓一块矩形（物理像素），返回 PNG。失败返回 null。
+    ///
+    /// 网页渲染模式专用：WebView2 的原生表面只能这样取像素。
+    /// 只实现 Windows；其它平台（macOS 的 WKWebView、Linux 的 WPE）没有对应实现，
+    /// 直接返回 null，调用方提示「不支持」。
+    /// </summary>
+    public static byte[]? CaptureScreen(PixelRect rect)
+    {
+        if (!OperatingSystem.IsWindows() || rect.Width <= 0 || rect.Height <= 0)
         {
             return null;
         }
 
-        var x = origin.X + (int)Math.Round(xDip * scale);
-        var y = origin.Y + (int)Math.Round(yDip * scale);
-        var width = Math.Max(1, (int)Math.Round(wDip * scale));
-        var height = Math.Max(1, (int)Math.Round(hDip * scale));
+        return CaptureScreenWindows(rect);
+    }
+
+    /// <summary>Windows：GDI 抓屏（CAPTUREBLT 让 WebView2 这类合成表面也能抓到）。</summary>
+    private static byte[]? CaptureScreenWindows(PixelRect rect)
+    {
+        var width = rect.Width;
+        var height = rect.Height;
 
         var screen = GetDC(IntPtr.Zero);
         if (screen == IntPtr.Zero)
@@ -73,7 +139,7 @@ public static class ScreenShot
         var previous = SelectObject(memory, bitmap);
         try
         {
-            if (!BitBlt(memory, 0, 0, width, height, screen, x, y, SrcCopy | CaptureBlt))
+            if (!BitBlt(memory, 0, 0, width, height, screen, rect.X, rect.Y, SrcCopy | CaptureBlt))
             {
                 return null;
             }
@@ -103,12 +169,16 @@ public static class ScreenShot
                 pinned.Free();
             }
 
+            // 屏幕抓取不保证 alpha 有效，统一按不透明处理，否则编码出来是透明的。
+            for (var i = 3; i < bytes.Length; i += 4)
+            {
+                bytes[i] = 0xFF;
+            }
+
             var info = new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Opaque);
             using var frame = new SKBitmap(info);
             Marshal.Copy(bytes, 0, frame.GetPixels(), bytes.Length);
-            using var image = SKImage.FromBitmap(frame);
-            using var data = image.Encode(SKEncodedImageFormat.Png, 92);
-            return data?.ToArray();
+            return Encode(frame);
         }
         finally
         {
@@ -119,12 +189,16 @@ public static class ScreenShot
         }
     }
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct Point32
+    private static byte[]? Encode(SKBitmap bitmap)
     {
-        public int X;
-        public int Y;
+        using var image = SKImage.FromBitmap(bitmap);
+        using var data = image.Encode(SKEncodedImageFormat.Png, 92);
+        return data?.ToArray();
     }
+
+    private const int SrcCopy = 0x00CC0020;
+    private const int CaptureBlt = 0x40000000;
+    private const uint DibRgbColors = 0;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct BitmapInfoHeader
@@ -141,9 +215,6 @@ public static class ScreenShot
         public int ColorsUsed;
         public int ColorsImportant;
     }
-
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern bool ClientToScreen(IntPtr hWnd, ref Point32 point);
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetDC(IntPtr hWnd);

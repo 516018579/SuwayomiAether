@@ -2533,17 +2533,17 @@ public partial class ReaderView : UserControl
     ///
     /// 为什么每次都要重拍：译文不再钉在定格图上，而是跟着内容滚动。
     /// 定格图只用来裁出「框选那一块」的像素交给 OCR，拍完就不再显示了。
-    /// 网页渲染时内嵌 WebView2 是独立原生表面，渲染树里没有它的像素，
-    /// 所以拍照走屏幕像素（ScreenShot.Capture），原生与网页两条路径共用。
+    /// 拍照本身分两条路（见 <see cref="CaptureShotAsync"/>）：原生渲染画位图，
+    /// 网页渲染读屏幕像素。
     /// </summary>
-    private void OnShotCaptureClick(object? sender, RoutedEventArgs e)
+    private async void OnShotCaptureClick(object? sender, RoutedEventArgs e)
     {
         if (Vm is not { } vm)
         {
             return;
         }
 
-        if (!CaptureShotScreen())
+        if (!await CaptureShotAsync())
         {
             return;
         }
@@ -2563,20 +2563,57 @@ public partial class ReaderView : UserControl
         vm.IsShotSelecting = true;
     }
 
-    /// <summary>按屏幕像素拍一张阅读区，作为这一轮截图翻译的取样源。</summary>
-    private bool CaptureShotScreen()
+    /// <summary>
+    /// 拍一张阅读区，作为这一轮截图翻译的取样源。两条路分工不同：
+    ///
+    /// 原生渲染：直接把这个控件画到 RenderTargetBitmap 上，跨平台、免权限，
+    /// 也不受窗口遮挡影响。
+    /// 网页渲染：内嵌 WebView2 是独立原生表面，渲染树里没有它的像素，只能读屏幕；
+    /// 所以仍旧用最早的抓屏办法（<see cref="ScreenShot.CaptureScreen"/>），
+    /// 且只支持 Windows，其它平台提示不支持。
+    /// </summary>
+    private async Task<bool> CaptureShotAsync()
     {
-        var window = HostWindow(this);
-        var handle = window?.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
-        var scale = window?.RenderScaling ?? 1.0;
-        var origin = this.TranslatePoint(new Point(0, 0), window ?? (Visual)this) ?? new Point(0, 0);
-        var png = ScreenShot.Capture(
-            handle,
-            scale,
-            (int)Math.Round(origin.X),
-            (int)Math.Round(origin.Y),
-            Math.Max(1, (int)Math.Round(Bounds.Width)),
-            Math.Max(1, (int)Math.Round(Bounds.Height)));
+        if (Vm is not { } vm)
+        {
+            return false;
+        }
+
+        var scale = HostWindow(this)?.RenderScaling ?? 1.0;
+        byte[]? png;
+
+        if (vm.IsWebStrip)
+        {
+            // 网页是独立原生表面，只能读屏幕像素；抓屏只有 Windows 的实现，
+            // 别的平台直接说清楚「不支持」，别让用户以为是权限问题。
+            if (!ScreenShot.IsScreenCaptureSupported)
+            {
+                ToastNotifier.Show("当前平台不支持网页模式截图翻译", TKCode.Arc.ToastKind.Error);
+                return false;
+            }
+
+            // 网页模式拍的是「屏幕上这一块」：用 TopLevel.PointToScreen 拿物理像素原点。
+            var top = TopLevel.GetTopLevel(this);
+            if (top is null || this.TranslatePoint(new Point(0, 0), top) is not { } origin)
+            {
+                ToastNotifier.Show("截屏失败：拿不到当前画面", TKCode.Arc.ToastKind.Error);
+                return false;
+            }
+
+            var rect = new PixelRect(
+                top.PointToScreen(origin),
+                new PixelSize(
+                    Math.Max(1, (int)Math.Round(Bounds.Width * scale)),
+                    Math.Max(1, (int)Math.Round(Bounds.Height * scale))));
+
+            // 抓屏要走系统调用（Windows 的 GDI、macOS 的 screencapture 进程），
+            // 放到后台线程，别让按下按钮的那一刻界面卡住。
+            png = await Task.Run(() => ScreenShot.CaptureScreen(rect)).ConfigureAwait(true);
+        }
+        else
+        {
+            png = ScreenShot.Capture(this, Bounds.Size, scale);
+        }
 
         if (png is null)
         {
