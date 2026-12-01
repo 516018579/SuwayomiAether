@@ -224,8 +224,11 @@
     </arc:ScrollArea>
 
     <!-- 返回顶部：只覆盖结果区，头部保持固定 -->
-    <arc:BackToTop Grid.Row="3" Target="{Binding #BrowseScroll}"
-                              HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                              Margin="0,0,36,28" />
+    <controls:ScrollToTopButton Grid.Row="3" Classes="backtop" Target="{Binding #BrowseScroll}"
+                                HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                Margin="0,0,36,28">
+      <lucide:LucideIcon Kind="ArrowUp" Size="18" />
+      <arc:Tooltip.Tip>回到顶部</arc:Tooltip.Tip>
+    </controls:ScrollToTopButton>
   </Grid>
 </UserControl>

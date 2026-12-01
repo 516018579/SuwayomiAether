@@ -173,10 +173,15 @@
       </arc:EmptyState>
     </Grid>
 
-    <!-- 返回顶部：统一用 Arc 的 BackToTop 组件（Target 指到列表，超过一个屏才出现）。 -->
-    <arc:BackToTop Grid.Row="1" Target="{Binding #HistoryList}"
-                              HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                              Margin="0,0,20,4" />
+    <!-- 返回顶部：滚过一屏才淡入的圆形浮标，点击缓动回顶。
+         不用 Arc 的 BackToTop：虚拟化列表回滚途中 Extent 会小幅变化，Arc 会把它当作用户打断，
+         动画停在半路，就成了「点了没反应」。 -->
+    <controls:ScrollToTopButton Grid.Row="1" Classes="backtop" Target="{Binding #HistoryList}"
+                                HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                Margin="0,0,20,4">
+      <lucide:LucideIcon Kind="ArrowUp" Size="18" />
+      <arc:Tooltip.Tip>回到顶部</arc:Tooltip.Tip>
+    </controls:ScrollToTopButton>
 
   </Grid>
 </UserControl>

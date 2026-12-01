@@ -194,9 +194,12 @@
     </ListBox>
 
     <!-- 返回顶部：浮在扩展列表右下角 -->
-    <arc:BackToTop Grid.Row="2" Target="{Binding #ExtensionList}"
-                              HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                              Margin="0,0,8,4" />
+    <controls:ScrollToTopButton Grid.Row="2" Classes="backtop" Target="{Binding #ExtensionList}"
+                                HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                Margin="0,0,28,10">
+      <lucide:LucideIcon Kind="ArrowUp" Size="18" />
+      <arc:Tooltip.Tip>回到顶部</arc:Tooltip.Tip>
+    </controls:ScrollToTopButton>
 
     <!-- ============ 空态 ============ -->
     <arc:EmptyState Grid.Row="2"

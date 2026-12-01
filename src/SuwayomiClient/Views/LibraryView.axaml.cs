@@ -296,4 +296,16 @@ public partial class LibraryView : UserControl
 
         vm.Columns = Math.Max(2, (int)(e.NewSize.Width / 184));
     }
+
+    /// <summary>
+    /// 书架卡片挂到可视树时才去加载封面：外层是虚拟化行列表，滚动到哪儿才实例化哪一行，
+    /// 所以这里天然只会抓屏幕上真正出现的那些封面，不再像以前那样一进页面就抓满 139 本。
+    /// </summary>
+    private void OnCardAttached(object? sender, VisualTreeAttachmentEventArgs e)
+    {
+        if (sender is Control { DataContext: Manga manga })
+        {
+            _ = manga.EnsureCoverAsync();
+        }
+    }
 }

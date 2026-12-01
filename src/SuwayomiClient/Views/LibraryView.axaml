@@ -386,6 +386,7 @@
               <!-- 卡片沿用 Arc 化之前的外观：圆角封面 + 阴影 + 悬停上浮，
                    外壳是原生 Button，样式来自 Styles.axaml 的 Button.card。 -->
               <Panel Width="164" Margin="0,0,20,26" VerticalAlignment="Top"
+                     AttachedToVisualTree="OnCardAttached"
                      Classes.removing="{Binding IsRemovalPending}">
                 <Button Classes="card" Width="164" VerticalAlignment="Top"
                         IsEnabled="{Binding !IsRemovalPending}"
@@ -512,8 +513,11 @@
     </Border>
 
     <!-- 返回顶部：滚动超过阈值后出现在右下角，悬浮在内容之上而不随内容滚动 -->
-    <arc:BackToTop Target="{Binding #LibraryScroll}"
-                              HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                              Margin="0,0,36,28" />
+    <controls:ScrollToTopButton Classes="backtop" Target="{Binding #LibraryScroll}"
+                                HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                Margin="0,0,36,28">
+      <lucide:LucideIcon Kind="ArrowUp" Size="18" />
+      <arc:Tooltip.Tip>回到顶部</arc:Tooltip.Tip>
+    </controls:ScrollToTopButton>
   </Grid>
 </UserControl>

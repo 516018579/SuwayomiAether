@@ -1,5 +1,6 @@
 <Styles xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="using:Suwayomi.Client.Controls"
         xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
         xmlns:lucide="https://github.com/AIDotNet/TKCode.Arc/lucide">
 
@@ -287,6 +288,58 @@
 
   <Style Selector="Button.icon:pressed /template/ Border#PART_Shell">
     <Setter Property="RenderTransform" Value="scale(0.94)" />
+  </Style>
+
+  <!-- 回到顶部浮标（Controls/ScrollToTopButton）：滚过一屏后淡入的圆形浮标。
+       不用 Arc 的 BackToTop 是因为它的平滑滚动会被虚拟化列表的 Extent 抖动打断，
+       按钮点下去只滚一小段就停。 -->
+  <Style Selector="controls|ScrollToTopButton.backtop">
+    <Setter Property="Width" Value="44" />
+    <Setter Property="Height" Value="44" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="CornerRadius" Value="22" />
+    <Setter Property="Background" Value="#1CFFFFFF" />
+    <Setter Property="BorderBrush" Value="#2EFFFFFF" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+    <Setter Property="Opacity" Value="0" />
+    <Setter Property="RenderTransform" Value="translateY(6px)" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <DoubleTransition Property="Opacity" Duration="0:0:0.18" />
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.22" />
+        <BrushTransition Property="Background" Duration="0:0:0.14" />
+      </Transitions>
+    </Setter>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Name="PART_Shell"
+                CornerRadius="{TemplateBinding CornerRadius}"
+                Background="{TemplateBinding Background}"
+                BorderBrush="{TemplateBinding BorderBrush}"
+                BorderThickness="{TemplateBinding BorderThickness}"
+                BoxShadow="0 10 24 -8 #80000000">
+          <ContentPresenter Content="{TemplateBinding Content}"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            TextElement.Foreground="{TemplateBinding Foreground}" />
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+
+  <Style Selector="controls|ScrollToTopButton.backtop:shown">
+    <Setter Property="Opacity" Value="1" />
+    <Setter Property="RenderTransform" Value="none" />
+  </Style>
+
+  <Style Selector="controls|ScrollToTopButton.backtop:pointerover /template/ Border#PART_Shell">
+    <Setter Property="Background" Value="#2EFFFFFF" />
+    <Setter Property="BorderBrush" Value="#4DFFFFFF" />
+  </Style>
+
+  <Style Selector="controls|ScrollToTopButton.backtop:pointerover">
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
   </Style>
 
   <!-- 纯色 / 卡片按钮：没有边框装饰，外观完全由内容决定 -->

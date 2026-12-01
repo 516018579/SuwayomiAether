@@ -50,11 +50,26 @@ public partial class HistoryMangaRow : ObservableObject
 {
     public HistoryMangaRow(HistoryRow latest)
     {
-        Latest = latest;
+        _latest = latest;
     }
 
+    private HistoryRow _latest;
+
     /// <summary>这部漫画最近的一话，也是它在列表里唯一显示的一条记录。</summary>
-    public HistoryRow Latest { get; }
+    public HistoryRow Latest => _latest;
+
+    /// <summary>
+    /// 刷新时如果这部作品还在，只更新记录内容、不换行对象——列表项因此不会被拆掉重装，
+    /// 悬停状态与滚动位置都能保住。
+    /// </summary>
+    public void UpdateLatest(HistoryRow latest)
+    {
+        _latest = latest;
+        OnPropertyChanged(nameof(ChapterLabel));
+        OnPropertyChanged(nameof(TimeLabel));
+        OnPropertyChanged(nameof(Subtitle));
+        OnPropertyChanged(nameof(Percent));
+    }
 
     public string Title => Latest.Title;
 
@@ -292,12 +307,12 @@ public partial class HistoryViewModel : ViewModelBase
     /// <summary>追加完一页服务器数据后触发，视图可据此补到能滚动为止。</summary>
     public event Action? PageLoaded;
 
-    /// <summary>取下一页并折叠进现有行里。</summary>
-    public async Task LoadMoreAsync()
+    /// <summary>取下一页并折叠进现有行里；返回这一页真正新增的作品行数。</summary>
+    public async Task<int> LoadMoreAsync()
     {
         if (IsLoadingMore || !HasMore || !IsServerSource)
         {
-            return;
+            return 0;
         }
 
         IsLoadingMore = true;
@@ -311,7 +326,7 @@ public partial class HistoryViewModel : ViewModelBase
             catch (Exception)
             {
                 HasMore = false;
-                return;
+                return 0;
             }
 
             _offset += page.Count;
@@ -321,6 +336,7 @@ public partial class HistoryViewModel : ViewModelBase
                 _allRows.Select(row => row.Title.Trim()),
                 StringComparer.OrdinalIgnoreCase);
 
+            var added = 0;
             foreach (var item in page)
             {
                 var entry = new HistoryEntry
@@ -342,11 +358,26 @@ public partial class HistoryViewModel : ViewModelBase
                     continue;
                 }
 
-                _allRows.Add(new HistoryMangaRow(new HistoryRow(entry)));
+                var row = new HistoryMangaRow(new HistoryRow(entry));
+                _allRows.Add(row);
+
+                // 只追加、不清空重建：清空会让所有卡片被拆掉重装——正在悬停的卡片要重新
+                // 进入鼠标状态（高亮闪一下），列表高度也会瞬间塌回视口把滚动位置带跑。
+                if (!IsFiltering || Matches(row, SearchText?.Trim() ?? string.Empty))
+                {
+                    Items.Add(row);
+                }
+
+                added++;
             }
 
-            ApplyFilter(keepPageEvent: false);
+            if (added > 0)
+            {
+                Recalculate();
+            }
+
             PageLoaded?.Invoke();
+            return added;
         }
         finally
         {
@@ -356,22 +387,62 @@ public partial class HistoryViewModel : ViewModelBase
 
     private void Fill(IReadOnlyList<HistoryEntry> entries)
     {
-        _allRows.Clear();
-        Items.Clear();
+        // 刷新时按标题复用已有行：行对象不变，列表项就不会被拆掉重装（不闪、不跳），
+        // 封面也不用重新解码。
+        var existing = new Dictionary<string, HistoryMangaRow>(_allRows.Count, StringComparer.OrdinalIgnoreCase);
+        foreach (var row in _allRows)
+        {
+            existing[row.Title.Trim()] = row;
+        }
 
         // 条目按最新在前到达；同一部作品只保留最新这一条，每部漫画在列表里只占一行。
+        var wanted = new List<HistoryMangaRow>(entries.Count);
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var entry in entries)
         {
-            if (!seen.Add(entry.Title.Trim()))
+            var key = entry.Title.Trim();
+            if (!seen.Add(key))
             {
                 continue;
             }
 
-            _allRows.Add(new HistoryMangaRow(new HistoryRow(entry)));
+            if (existing.TryGetValue(key, out var row))
+            {
+                row.UpdateLatest(new HistoryRow(entry));
+            }
+            else
+            {
+                row = new HistoryMangaRow(new HistoryRow(entry));
+            }
+
+            wanted.Add(row);
         }
 
-        ApplyFilter();
+        var sameList = wanted.Count == _allRows.Count;
+        if (sameList)
+        {
+            for (var i = 0; i < wanted.Count; i++)
+            {
+                if (!ReferenceEquals(wanted[i], _allRows[i]))
+                {
+                    sameList = false;
+                    break;
+                }
+            }
+        }
+
+        _allRows.Clear();
+        _allRows.AddRange(wanted);
+
+        if (sameList)
+        {
+            // 记录内容可能变了（进度/时间），但行的身份与顺序都没变：不重建 Items。
+            Recalculate();
+            PageLoaded?.Invoke();
+            return;
+        }
+
+        ApplyFilter(keepPageEvent: false);
         PageLoaded?.Invoke();
     }
 

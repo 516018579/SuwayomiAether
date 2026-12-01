@@ -165,6 +165,19 @@ public partial class LibraryViewModel : ViewModelBase
         HeroLeft = count > 2 ? HeroItems[(index + count - 1) % count] : null;
 
         Featured = center.Manga;
+
+        // 书架网格的封面改成懒加载后不再有整表预取，但横幅这三张一进页面就该有图，
+        // 所以在这里显式取一次（EnsureCoverAsync 自带去重，轮换回来不会重复抓）。
+        _ = center.Manga.EnsureCoverAsync();
+        if (HeroRight is { } right)
+        {
+            _ = right.Manga.EnsureCoverAsync();
+        }
+
+        if (HeroLeft is { } left)
+        {
+            _ = left.Manga.EnsureCoverAsync();
+        }
     }
 
     /// <summary>鼠标停在封面上时暂停自动轮换。</summary>
@@ -357,10 +370,10 @@ public partial class LibraryViewModel : ViewModelBase
             // 书架出来就去预热「继续阅读」要用的那条历史（用户点击时通常已经回来了）。
             WarmHistory();
 
-            foreach (var manga in _all)
-            {
-                _ = manga.EnsureCoverAsync();
-            }
+            // 封面不再在这里整表预取：卡片被虚拟化面板实例化到屏幕上时才去加载
+            // （见 LibraryView.axaml 卡片上的 AttachedToVisualTree 与
+            //  LibraryView.axaml.cs 的 OnCardAttached）。139 本一次性抓图会在启动时
+            // 同时打出上百个请求，并把封面位图全解出来常驻。
         }
         catch (Exception ex)
         {
@@ -381,11 +394,6 @@ public partial class LibraryViewModel : ViewModelBase
             RefreshHero();
             ApplyFilter();
             Error = $"无法连接 Suwayomi 服务：{ex.Message} — 已临时显示示例书库。";
-
-            foreach (var manga in _all)
-            {
-                _ = manga.EnsureCoverAsync();
-            }
         }
         finally
         {

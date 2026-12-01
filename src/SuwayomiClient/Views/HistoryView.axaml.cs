@@ -64,7 +64,11 @@ public partial class HistoryView : UserControl
         base.OnDetachedFromVisualTree(e);
     }
 
-    private void OnScrolled(object? sender, ScrollChangedEventArgs e) => MaybeLoadMore();
+    private void OnScrolled(object? sender, ScrollChangedEventArgs e)
+    {
+        var sc = Scroller;
+        MaybeLoadMore();
+    }
 
     /// <summary>
     /// 每追加一页就重新评估一次能否再取：新一页可能整页都折进已有作品行里（同一部漫画的
@@ -72,9 +76,12 @@ public partial class HistoryView : UserControl
     /// 只靠布局事件续填，就会出现「没有滚动条就再也加载不出下一页」。
     /// </summary>
     private void OnPageLoaded()
-        => Dispatcher.UIThread.Post(MaybeLoadMore, DispatcherPriority.Background);
+    {
+        Dispatcher.UIThread.Post(MaybeLoadMore, DispatcherPriority.Background);
+    }
 
     private bool _autoFilling;
+
 
     /// <summary>
     /// 列表还装不满一屏时连续补页，直到出现滚动条或用完续填额度。
@@ -129,7 +136,7 @@ public partial class HistoryView : UserControl
                 }
 
                 _autoFillLeft--;
-                await vm.LoadMoreAsync();
+                _ = await vm.LoadMoreAsync();
 
                 // 让渡一次，等新卡片完成布局后再判断高度。
                 await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
@@ -159,8 +166,10 @@ public partial class HistoryView : UserControl
         if (sender is Control { DataContext: HistoryMangaRow row })
         {
             _ = row.EnsureCoverAsync();
+
         }
     }
+
 
     private ScrollViewer? Scroller => _scroll ??=
         HistoryList.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
