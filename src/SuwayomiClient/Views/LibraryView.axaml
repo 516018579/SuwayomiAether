@@ -203,29 +203,28 @@
                 IsVisible="{Binding Featured, Converter={x:Static ObjectConverters.IsNotNull}}"
                 Height="264">
           <Grid>
-            <Border Background="{arc:ArcDesignTokenResource SurfaceRaised}" />
-            <Border>
-              <Border.Background>
-                <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
-                  <GradientStop Color="#33231B4A" Offset="0" />
-                  <GradientStop Color="#2E1B1430" Offset="0.55" />
-                  <GradientStop Color="#4D0A0B10" Offset="1" />
-                </LinearGradientBrush>
-              </Border.Background>
-            </Border>
+            <!-- 底色：淡紫 → 粉白 → 淡青的斜向渐变（深浅两套值在 Theme.axaml） -->
+            <Border Background="{DynamicResource HeroBackdropBrush}" />
 
-            <!-- 旋转封面背后的柔和强调光晕 -->
+            <!-- 三团柔光：左上一团紫、左下一点青、右侧一团粉，
+                 都不大，靠位置错开撑出层次，避免整块底色一片平。 -->
+            <Ellipse Width="520" Height="520" HorizontalAlignment="Left" VerticalAlignment="Top"
+                     Margin="-170,-230,0,0" IsHitTestVisible="False"
+                     Fill="{DynamicResource HeroBloomVioletBrush}" />
+            <Ellipse Width="420" Height="420" HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                     Margin="120,0,0,-240" IsHitTestVisible="False"
+                     Fill="{DynamicResource HeroBloomTealBrush}" />
             <Ellipse Width="640" Height="640" HorizontalAlignment="Right" VerticalAlignment="Center"
-                     Margin="0,0,-140,0">
-              <Ellipse.Fill>
-                <RadialGradientBrush Center="50%,50%" GradientOrigin="50%,50%"
-                                     RadiusX="50%" RadiusY="50%">
-                  <GradientStop Color="#337C6BFF" Offset="0" />
-                  <GradientStop Color="#12FF6FA5" Offset="0.52" />
-                  <GradientStop Color="#00000000" Offset="1" />
-                </RadialGradientBrush>
-              </Ellipse.Fill>
-            </Ellipse>
+                     Margin="0,0,-140,0" IsHitTestVisible="False"
+                     Fill="{DynamicResource HeroBloomPinkBrush}" />
+
+            <!-- 斜向高光带：一道从左上掠到右下的玻璃反光 -->
+            <Border IsHitTestVisible="False" Background="{DynamicResource HeroSheenBrush}" />
+
+            <!-- 内描边：让卡片从页面底色上「浮」起来，而不是糊成一片 -->
+            <Border IsHitTestVisible="False" BorderThickness="1"
+                    BorderBrush="{DynamicResource HeroEdgeBrush}"
+                    CornerRadius="{arc:ArcDesignTokenResource RadiusPanel}" />
 
             <Grid Margin="34,0" ColumnDefinitions="*,Auto">
               <StackPanel VerticalAlignment="Center" Spacing="12" MaxWidth="560" HorizontalAlignment="Left">

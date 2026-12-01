@@ -22,8 +22,8 @@ namespace Suwayomi.Client.Controls;
 /// </summary>
 public class WebtoonStripPanel : Panel
 {
-    /// <summary>章节缝标签的固定总高度：上边距 30 + 标签 33 + 下边距 24。</summary>
-    public const double HeaderHeight = 87;
+    /// <summary>章节缝标签的固定总高度：上边距 18 + 标签 33 + 下边距 18。</summary>
+    public const double HeaderHeight = 69;
 
     /// <summary>页面最大显示宽度，与 ReaderView.axaml 里 PageSurface 的 MaxWidth 一致。</summary>
     public const double MaxPageWidth = 920;

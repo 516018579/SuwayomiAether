@@ -6,9 +6,31 @@ namespace Suwayomi.Client;
 
 internal static class Program
 {
+    // 单实例守卫必须挂在文件的第一个静态字段上：.NET 的模块初始化器（<Module>..cctor）
+    // 会在 Main 之前跑完，那时锁已经拿到，后面任何类型初始化都不会抢在前头。
+    private static readonly bool GuardAcquired = SingleInstance.TryAcquire();
+
     [STAThread]
-    public static void Main(string[] args) => BuildAvaloniaApp()
-        .StartWithClassicDesktopLifetime(args);
+    public static void Main(string[] args)
+    {
+        // 同一份数据目录只允许一个实例：两个进程会同时写 settings.json、共享同一份
+        // 图片缓存和 OCR 模型，互相覆盖配置、重复解码同一批图。后启动的直接退出，
+        // 也不弹「已经在运行」的对话框——双击图标的人要的是那个已经开着的窗口。
+        if (!GuardAcquired)
+        {
+            SingleInstance.NotifyAlreadyRunning();
+            return;
+        }
+
+        try
+        {
+            BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+        }
+        finally
+        {
+            SingleInstance.Release();
+        }
+    }
 
     public static AppBuilder BuildAvaloniaApp()
         => AppBuilder.Configure<App>()

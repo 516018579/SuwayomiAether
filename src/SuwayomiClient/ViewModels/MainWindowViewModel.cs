@@ -431,6 +431,34 @@ public partial class MainWindowViewModel : ViewModelBase
         }
     }
 
+    /// <summary>
+    /// 阅读器工具栏的「主页」按钮：跳过详情页，直接回书库首页。
+    /// 返回键走 <see cref="GoBack"/> 会先落到漫画详情页，这里要的是「回首页」。
+    /// 顺序与 GoBack 一致：先换页让旧页面淡出，再收起侧栏与标题栏，
+    /// 否则正在淡出的阅读器会被侧栏宽度一路挤压，看起来像画面在变形。
+    /// </summary>
+    [RelayCommand]
+    private async Task GoHome()
+    {
+        if (Current is ReaderViewModel reader)
+        {
+            reader.PersistProgress();
+            if (reader.Chapter is { } chapter)
+            {
+                Library.RecordContinue(reader.Manga, chapter, reader.CurrentIndex);
+            }
+        }
+
+        _originKey = "library";
+        UpdateActive("library");
+        Current = Library;
+        await Task.Delay(ChromeTransitionDelay).ConfigureAwait(true);
+        if (ReferenceEquals(Current, Library))
+        {
+            IsImmersive = false;
+        }
+    }
+
     public void ApplySettings(AppSettings settings, bool rebindModels = true)
     {
         Settings = settings;

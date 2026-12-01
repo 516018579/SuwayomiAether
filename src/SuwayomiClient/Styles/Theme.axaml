@@ -119,6 +119,36 @@
         <GradientStop Offset="0.45" Color="#1A000000" />
         <GradientStop Offset="1" Color="#73000000" />
       </LinearGradientBrush>
+
+      <!-- 书库横幅（继续你的旅程）的底色：底色渐变 + 三团柔光 + 一道斜向高光 -->
+      <LinearGradientBrush x:Key="HeroBackdropBrush" StartPoint="0%,0%" EndPoint="100%,100%">
+        <GradientStop Offset="0" Color="#5C2C2168" />
+        <GradientStop Offset="0.5" Color="#46201B48" />
+        <GradientStop Offset="1" Color="#66101622" />
+      </LinearGradientBrush>
+      <RadialGradientBrush x:Key="HeroBloomVioletBrush" Center="50%,50%" GradientOrigin="50%,50%" RadiusX="50%" RadiusY="50%">
+        <GradientStop Offset="0" Color="#4D7C6BFF" />
+        <GradientStop Offset="0.55" Color="#1F7C6BFF" />
+        <GradientStop Offset="1" Color="#00000000" />
+      </RadialGradientBrush>
+      <RadialGradientBrush x:Key="HeroBloomPinkBrush" Center="50%,50%" GradientOrigin="50%,50%" RadiusX="50%" RadiusY="50%">
+        <GradientStop Offset="0" Color="#40FF6FA5" />
+        <GradientStop Offset="0.55" Color="#1AFF6FA5" />
+        <GradientStop Offset="1" Color="#00000000" />
+      </RadialGradientBrush>
+      <RadialGradientBrush x:Key="HeroBloomTealBrush" Center="50%,50%" GradientOrigin="50%,50%" RadiusX="50%" RadiusY="50%">
+        <GradientStop Offset="0" Color="#2E4ADEC0" />
+        <GradientStop Offset="0.6" Color="#124ADEC0" />
+        <GradientStop Offset="1" Color="#00000000" />
+      </RadialGradientBrush>
+      <LinearGradientBrush x:Key="HeroSheenBrush" StartPoint="0%,0%" EndPoint="100%,100%">
+        <GradientStop Offset="0" Color="#00FFFFFF" />
+        <GradientStop Offset="0.38" Color="#00FFFFFF" />
+        <GradientStop Offset="0.47" Color="#12FFFFFF" />
+        <GradientStop Offset="0.56" Color="#00FFFFFF" />
+        <GradientStop Offset="1" Color="#00FFFFFF" />
+      </LinearGradientBrush>
+      <SolidColorBrush x:Key="HeroEdgeBrush" Color="#2EFFFFFF" />
     </ResourceDictionary>
 
     <!-- ===== 浅色 ===== -->
@@ -234,6 +264,38 @@
         <GradientStop Offset="0.45" Color="#66FFFFFF" />
         <GradientStop Offset="1" Color="#80FFFFFF" />
       </LinearGradientBrush>
+
+      <!-- 书库横幅（继续你的旅程）的底色：淡紫→粉白→淡青的柔和斜向渐变，
+           三团柔光负责层次，斜向高光带负责「玻璃」质感。浅色下刻意压得很淡，
+           免得盖过右边那一叠封面。 -->
+      <LinearGradientBrush x:Key="HeroBackdropBrush" StartPoint="0%,0%" EndPoint="100%,100%">
+        <GradientStop Offset="0" Color="#FFF1EDFF" />
+        <GradientStop Offset="0.52" Color="#FFFAF0F7" />
+        <GradientStop Offset="1" Color="#FFEDF8F5" />
+      </LinearGradientBrush>
+      <RadialGradientBrush x:Key="HeroBloomVioletBrush" Center="50%,50%" GradientOrigin="50%,50%" RadiusX="50%" RadiusY="50%">
+        <GradientStop Offset="0" Color="#4D7C6BFF" />
+        <GradientStop Offset="0.55" Color="#1F7C6BFF" />
+        <GradientStop Offset="1" Color="#00000000" />
+      </RadialGradientBrush>
+      <RadialGradientBrush x:Key="HeroBloomPinkBrush" Center="50%,50%" GradientOrigin="50%,50%" RadiusX="50%" RadiusY="50%">
+        <GradientStop Offset="0" Color="#40FF6FA5" />
+        <GradientStop Offset="0.55" Color="#1AFF6FA5" />
+        <GradientStop Offset="1" Color="#00000000" />
+      </RadialGradientBrush>
+      <RadialGradientBrush x:Key="HeroBloomTealBrush" Center="50%,50%" GradientOrigin="50%,50%" RadiusX="50%" RadiusY="50%">
+        <GradientStop Offset="0" Color="#334ADEC0" />
+        <GradientStop Offset="0.6" Color="#144ADEC0" />
+        <GradientStop Offset="1" Color="#00000000" />
+      </RadialGradientBrush>
+      <LinearGradientBrush x:Key="HeroSheenBrush" StartPoint="0%,0%" EndPoint="100%,100%">
+        <GradientStop Offset="0" Color="#00FFFFFF" />
+        <GradientStop Offset="0.38" Color="#00FFFFFF" />
+        <GradientStop Offset="0.46" Color="#8CFFFFFF" />
+        <GradientStop Offset="0.56" Color="#00FFFFFF" />
+        <GradientStop Offset="1" Color="#00FFFFFF" />
+      </LinearGradientBrush>
+      <SolidColorBrush x:Key="HeroEdgeBrush" Color="#267C6BFF" />
     </ResourceDictionary>
 
   </ResourceDictionary.ThemeDictionaries>

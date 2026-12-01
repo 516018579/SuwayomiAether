@@ -234,7 +234,7 @@
          所以这里不能依赖「所有页都已经存在」。章节缝标签钉成固定高度，条带几何才好按公式算。 -->
     <DataTemplate x:Key="StripItemTemplate" x:DataType="vm:StripPage">
       <StackPanel>
-        <Border IsVisible="{Binding IsChapterStart}" Margin="0,30,0,24" Height="33"
+        <Border IsVisible="{Binding IsChapterStart}" Margin="0,18,0,18" Height="33"
                 HorizontalAlignment="Center" CornerRadius="999"
                 Background="{DynamicResource ReaderChipBrush}" BorderBrush="{DynamicResource ReaderChipBorderBrush}" BorderThickness="1"
                 Padding="18,8">
@@ -286,15 +286,15 @@
          网页自己也用同一个底色，看上去就是一块铺满整窗的阅读面，没有接缝。
          左右各留 64 是为了让右下角的浮动按钮组（宽 40 + 右边距 22）整块落在网页外面，
          同时让页列居中于窗口而不是居中于被裁窄的阅读区。
-        上边距必须等于 TopChrome 的高度（62），否则工具栏下面会露出一条舞台色。 -->
+        上边距必须等于 TopChrome 的高度（52），否则工具栏下面会露出一条舞台色。 -->
     <Border IsVisible="{Binding IsWebStrip}" Background="{DynamicResource ReaderStageBrush}" />
-    <Panel x:Name="WebStripHost" IsVisible="{Binding IsWebStripVisible}" Margin="64,62,64,22" />
+    <Panel x:Name="WebStripHost" IsVisible="{Binding IsWebStripVisible}" Margin="64,52,64,22" />
 
     <!-- 浮层打开时 WebView2 只能被收起来（它是独立原生表面，压不住）。
          打开前先抓一张当前画面垫在这里，看上去就是网页被压暗，而不是整块消失。 -->
-    <Image x:Name="WebStill" Margin="64,62,64,22" Stretch="Fill" IsVisible="{Binding IsChapterPickerOpen}"
+    <Image x:Name="WebStill" Margin="64,52,64,22" Stretch="Fill" IsVisible="{Binding IsChapterPickerOpen}"
            IsHitTestVisible="False" />
-    <Border Margin="64,62,64,22" Background="#4D000000" IsVisible="{Binding IsChapterPickerOpen}"
+    <Border Margin="64,52,64,22" Background="#4D000000" IsVisible="{Binding IsChapterPickerOpen}"
             IsHitTestVisible="False" />
 
     <controls:PageSurface Aspect="{Binding PageAspect}" Margin="56,42,56,50"
@@ -369,7 +369,7 @@
     </Grid>
 
     <!-- ===================================================== 顶部工具栏 -->
-    <Border x:Name="TopChrome" ZIndex="30" VerticalAlignment="Top" Height="62" IsHitTestVisible="True" Background="{DynamicResource ReaderChromeTopBrush}">
+    <Border x:Name="TopChrome" ZIndex="30" VerticalAlignment="Top" Height="52" IsHitTestVisible="True" Background="{DynamicResource ReaderChromeTopBrush}">
       <Border.Transitions>
         <Transitions>
           <DoubleTransition Property="Opacity" Duration="0:0:0.24" Easing="CubicEaseOut" />
@@ -381,6 +381,11 @@
                       HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                       Command="{Binding CloseCommand}" ToolTip.Tip="退出阅读">
             <lucide:LucideIcon Kind="ArrowLeft" Size="15" />
+          </arc:Button>
+          <arc:Button Classes="icon" Variant="Ghost" Size="Small" Width="34" Height="34" Padding="0"
+                      HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                      Command="{Binding $parent[Window].DataContext.GoHomeCommand}" ToolTip.Tip="返回主页">
+            <lucide:LucideIcon Kind="Home" Size="15" />
           </arc:Button>
           <StackPanel VerticalAlignment="Center" Spacing="1">
             <SelectableTextBlock Text="{Binding Manga.Title}" FontSize="13.5" FontWeight="SemiBold"
@@ -609,7 +614,7 @@
                 BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1.5"
                 CornerRadius="3" Background="#1AFFFFFF" />
       </Canvas>
-      <Border VerticalAlignment="Top" HorizontalAlignment="Center" Margin="0,84,0,0"
+      <Border VerticalAlignment="Top" HorizontalAlignment="Center" Margin="0,74,0,0"
               CornerRadius="999" Background="{DynamicResource ReaderChipBrush}"
               BorderBrush="{DynamicResource ReaderChipBorderBrush}" BorderThickness="1"
               Padding="14,7" IsHitTestVisible="False">
@@ -638,12 +643,13 @@
                    Foreground="{DynamicResource TextSecondaryBrush}" IsVisible="{Binding HasError}" />
         <TextBlock Text="这一话没有可显示的页面" Classes="caption" HorizontalAlignment="Center"
                    Foreground="{DynamicResource TextSecondaryBrush}" IsVisible="{Binding !HasError}" />
-        <TextBlock Text="{Binding Error}" Classes="micro" TextWrapping="Wrap" TextAlignment="Center"
-                   HorizontalAlignment="Center" IsVisible="{Binding HasError}"
-                   Foreground="{DynamicResource DangerBrush}" />
-        <TextBlock Text="可能是服务器或图源暂时不可用，稍后重试即可。" Classes="micro"
-                   TextAlignment="Center" HorizontalAlignment="Center" TextWrapping="Wrap"
-                   Foreground="{DynamicResource TextTertiaryBrush}" IsVisible="{Binding HasError}" />
+        <!-- 错误文本可能很长（HTTP 状态 + 服务端原文）：限高可滚动，避免把下面的
+             重试/返回按钮挤出可视区。 -->
+        <ScrollViewer MaxHeight="150" HorizontalScrollBarVisibility="Disabled"
+                      VerticalScrollBarVisibility="Auto" IsVisible="{Binding HasError}">
+          <TextBlock Text="{Binding Error}" Classes="micro" TextWrapping="Wrap" TextAlignment="Center"
+                     HorizontalAlignment="Center" Foreground="{DynamicResource DangerBrush}" />
+        </ScrollViewer>
         <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center">
           <arc:Button Classes="retry" Variant="Secondary" Size="Small"
                       Command="{Binding ReloadChapterCommand}" IsEnabled="{Binding !IsBusy}">

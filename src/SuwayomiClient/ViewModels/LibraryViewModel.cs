@@ -20,9 +20,16 @@ public partial class LibraryViewModel : ViewModelBase
     // 「继续阅读」要的那一条历史对服务端来说是一次带排序的全表查询（实测 1.3–2.3 秒），
     // 每次点击都现查会让按钮像卡住了一样。这里在书架加载时就先查一次留着，
     // 点击时直接用；读完一话回到书架时再用阅读器自己的进度覆盖缓存，保证不会指向旧位置。
+    //
+    // 缓存不设有效期：它记的是「我上一次读到哪」，只有本进程里又读了新的一话才会变。
+    // 早先给它加了 90 秒过期，结果启动预热来的那份在两分钟后就成了废纸——按钮又开始
+    // 现查那一两秒的全表历史，用户看到的正是「点进去又要等一会」。只有网络失败时
+    // 才在后台重试刷新，见 ScheduleHistoryRefresh。
     private IReadOnlyList<Services.SuwayomiApi.ChapterHistoryItem>? _historyCache;
     private System.DateTime _historyCacheAt;
     private System.Threading.Tasks.Task<IReadOnlyList<Services.SuwayomiApi.ChapterHistoryItem>>? _historyFetchTask;
+    private System.Threading.Tasks.Task? _historyRefreshTask;
+    private static readonly System.TimeSpan HistoryRetryInterval = System.TimeSpan.FromSeconds(20);
 
     public LibraryViewModel(MainWindowViewModel shell)
     {
@@ -497,12 +504,12 @@ public partial class LibraryViewModel : ViewModelBase
     }
 
     /// <summary>
-    /// 缓存 90 秒内的历史；过期或强制时向服务端要一次，并发调用合并到同一个请求上。
+    /// 有缓存就立刻返回，绝不为了「新鲜」再等一次网络；只有完全没有缓存（或调用方
+    /// 明确要求强制刷新）时才去服务端要，并发调用合并到同一个请求上。
     /// </summary>
     private async Task<IReadOnlyList<Services.SuwayomiApi.ChapterHistoryItem>> EnsureHistoryAsync(bool force)
     {
-        if (!force && _historyCache is { } cached &&
-            System.DateTime.UtcNow - _historyCacheAt < System.TimeSpan.FromSeconds(90))
+        if (!force && _historyCache is { } cached)
         {
             return cached;
         }
@@ -521,6 +528,35 @@ public partial class LibraryViewModel : ViewModelBase
         {
             _historyFetchTask = null;
         }
+    }
+
+    /// <summary>
+    /// 后台补一份历史（用来把启动时那次失败/太慢的预热补上）。同一时间只跑一个，
+    /// 成功就写进缓存，失败就隔一会儿再来，绝不让界面等它。
+    /// </summary>
+    private void ScheduleHistoryRefresh()
+    {
+        if (_historyRefreshTask is { IsCompleted: false })
+        {
+            return;
+        }
+
+        _historyRefreshTask = System.Threading.Tasks.Task.Run(async () =>
+        {
+            while (true)
+            {
+                try
+                {
+                    await System.Threading.Tasks.Task.Delay(HistoryRetryInterval).ConfigureAwait(false);
+                    await EnsureHistoryAsync(force: true).ConfigureAwait(false);
+                    return;
+                }
+                catch (Exception)
+                {
+                    // 服务端还是不行：过一会儿再试，界面照常用旧缓存。
+                }
+            }
+        });
     }
 
     private async Task<IReadOnlyList<Services.SuwayomiApi.ChapterHistoryItem>> FetchHistoryAsync()
@@ -582,6 +618,7 @@ public partial class LibraryViewModel : ViewModelBase
         catch (Exception)
         {
             // 服务端不可用时安静退化到下面那个分支。
+            ScheduleHistoryRefresh();
         }
 
         if (Featured is not null)
