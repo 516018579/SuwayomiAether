@@ -37,6 +37,11 @@ public sealed class WebtoonWebHost : IAsyncDisposable
     private readonly CancellationTokenSource _cts = new();
     private WebtoonWebDocument? _document;
     private string? _html;
+
+    // 每次换文档自增：图片地址 /p/{i} 本身不含章节信息，浏览器会把 10 分钟内的
+    // 上一话第 i 页当成这一话的第 i 页直接从缓存里拿出来，切章后画面就停在旧话。
+    // 把这个代号加进图片 URL 的查询串，换章即换缓存键。
+    private long _generation;
     private Task? _loop;
     private int _port;
 
@@ -79,6 +84,7 @@ public sealed class WebtoonWebHost : IAsyncDisposable
     {
         _document = document;
         _html = null;
+        _generation++;
 
         // 换文档就是换一批页：旧文档的气泡绝不能按索引贴到新文档的页上。
         _translations = Array.Empty<WebtoonWebBlock[]>();
@@ -509,6 +515,9 @@ public sealed class WebtoonWebHost : IAsyncDisposable
             .Append(";window.__trScale=").Append(Num(_translationScale))
             .Append(";</script>\n");
 
+        // 文档代号：换章即变，图片地址带上它就不会命中上一话的浏览器缓存。
+        builder.Append("<script>window.__gen=").Append(_generation).Append(";</script>\n");
+
         // 页表交给脚本：只带宽高比，图片地址就是文档索引 /p/{i}。
         builder.Append("<script>window.__pages=[");
         for (var i = 0; i < document.Pages.Count; i++)
@@ -557,6 +566,9 @@ public sealed class WebtoonWebHost : IAsyncDisposable
   var raf = 0, endAt = 0, lastRender = 0;
 
   // 翻译层：TR[i] 是第 i 页的气泡表（来自 window.__tr），窗口里的节点重建时从这里恢复。
+  var GEN = window.__gen || 0;
+  window.__gen = null;
+
   var TR = window.__tr || [];
   window.__tr = null;
   var trOn = window.__trOn !== false;
@@ -608,8 +620,8 @@ public sealed class WebtoonWebHost : IAsyncDisposable
     var img = document.createElement('img');
     img.loading = 'eager';
     img.style.aspectRatio = String(ratio(k));
-    img.setAttribute('data-src', '/p/' + k);
-    img.src = '/p/' + k;
+    img.setAttribute('data-src', '/p/' + k + '?g=' + GEN);
+    img.src = '/p/' + k + '?g=' + GEN;
     img.alt = '第 ' + (k + 1) + ' 页';
 
     // 每一页的补试状态放在页节点上：节点被窗口裁掉时一起丢掉，重建时从零开始。
@@ -619,7 +631,7 @@ public sealed class WebtoonWebHost : IAsyncDisposable
     box.__revisit = true;
 
     function load(v) {
-      img.src = '/p/' + k + (v ? '?r=' + Date.now() : '');
+      img.src = '/p/' + k + '?g=' + GEN + (v ? '&r=' + Date.now() : '');
     }
 
     function fail() {
@@ -679,7 +691,7 @@ public sealed class WebtoonWebHost : IAsyncDisposable
       if (!box.__revisit) { continue; }
       box.__revisit = false;
       var img = box.querySelector('img');
-      if (img) { img.src = '/p/' + k + '?r=' + Date.now(); }
+      if (img) { img.src = '/p/' + k + '?g=' + GEN + '&r=' + Date.now(); }
     }
   }
 
