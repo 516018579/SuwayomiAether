@@ -17,6 +17,7 @@
         TransparencyLevelHint="AcrylicBlur"
         WindowDecorations="BorderOnly"
         ExtendClientAreaTitleBarHeightHint="-1"
+        ExtendClientAreaToDecorationsHint="True"
         Icon="/Assets/app.ico"
         FontFamily="{StaticResource FontUi}">
 
@@ -38,7 +39,21 @@
     <Style Selector="Border.nav.active:pointerover Border.navicon">
       <Setter Property="Background" Value="{DynamicResource NavIconActiveHoverBrush}" />
     </Style>
-    <Style Selector="Border.nav.active">
+
+    <!-- 导航项的选中底色画在按钮模板的 PART_Frame 上，和悬停时按钮自身提亮的
+         区域完全同尺寸（整颗 54 高），这样悬停到选中项时不会在选中底色上下
+         多出一条背景色；内层 .nav 只负责内容布局与圆角一致。 -->
+    <Style Selector="arc|Button.navbtn /template/ Border#PART_Frame">
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="arc|Button.navbtn:pointerover /template/ Border#PART_Frame">
+      <Setter Property="Background" Value="{DynamicResource NavHoverBrush}" />
+    </Style>
+    <Style Selector="arc|Button.navbtn.navactive /template/ Border#PART_Frame">
+      <Setter Property="Background" Value="{DynamicResource NavActiveBrush}" />
+    </Style>
+    <Style Selector="arc|Button.navbtn.navactive:pointerover /template/ Border#PART_Frame">
       <Setter Property="Background" Value="{DynamicResource NavActiveBrush}" />
     </Style>
 
@@ -184,7 +199,7 @@
             <ItemsControl ItemsSource="{Binding NavItems}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:NavItem">
-                  <arc:Button Classes="navbtn" Variant="Ghost" Height="54" Padding="0"
+                  <arc:Button Classes="navbtn" Classes.navactive="{Binding IsActive}" Variant="Ghost" Height="54" Padding="0"
                               HorizontalAlignment="Stretch"
                               HorizontalContentAlignment="Stretch"
                               VerticalContentAlignment="Center"

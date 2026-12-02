@@ -288,13 +288,13 @@
          同时让页列居中于窗口而不是居中于被裁窄的阅读区。
         上边距必须等于 TopChrome 的高度（52），否则工具栏下面会露出一条舞台色。 -->
     <Border IsVisible="{Binding IsWebStrip}" Background="{DynamicResource ReaderStageBrush}" />
-    <Panel x:Name="WebStripHost" IsVisible="{Binding IsWebStripVisible}" Margin="64,52,64,22" />
+    <Panel x:Name="WebStripHost" IsVisible="{Binding IsWebStripVisible}" Margin="0,52,0,0" />
 
     <!-- 浮层打开时 WebView2 只能被收起来（它是独立原生表面，压不住）。
          打开前先抓一张当前画面垫在这里，看上去就是网页被压暗，而不是整块消失。 -->
-    <Image x:Name="WebStill" Margin="64,52,64,22" Stretch="Fill" IsVisible="{Binding IsChapterPickerOpen}"
+    <Image x:Name="WebStill" Margin="0,52,0,0" Stretch="Fill" IsVisible="{Binding IsChapterPickerOpen}"
            IsHitTestVisible="False" />
-    <Border Margin="64,52,64,22" Background="#4D000000" IsVisible="{Binding IsChapterPickerOpen}"
+    <Border Margin="0,52,0,0" Background="#4D000000" IsVisible="{Binding IsChapterPickerOpen}"
             IsHitTestVisible="False" />
 
     <controls:PageSurface Aspect="{Binding PageAspect}" Margin="56,42,56,50"
@@ -521,9 +521,10 @@
       </Border>
     </Panel>
 
-    <!-- ===================================================== 章节导航（常驻，右下角浮动按钮组） -->
+    <!-- ===================================================== 章节导航（常驻，右下角浮动按钮组）
+         网页渲染时这一组由网页自己画（它必须画在 WebView 里，否则被整块盖住）。 -->
     <StackPanel x:Name="ChapterNav" VerticalAlignment="Bottom" HorizontalAlignment="Right"
-                Margin="0,0,22,44" Spacing="8">
+                Margin="0,0,22,44" Spacing="8" IsVisible="{Binding !IsWebStrip}">
    
        <arc:FloatingButtonGroup Label="页码" Orientation="Vertical" Variant="Floating" Width="40"
                                    Size="Small" IsIconOnly="True" HorizontalAlignment="Center">
@@ -664,9 +665,10 @@
         </StackPanel>
       </StackPanel>
     </Border>
-    <!-- 这条栏本身不随悬停变高：它的上边就贴着网页宿主底边（22 DIP），再往上长会被
-         网页子窗口整块盖掉，中间像被切了一段。放大只放大里面的格子。 -->
-    <Border x:Name="TrackBar" ZIndex="25" VerticalAlignment="Bottom" Height="12" Margin="0,0,0,10" IsHitTestVisible="True" Background="{DynamicResource ReaderChromeBottomBrush}">
+    <!-- 这条栏本身不随悬停变高：它的上边就贴着网页宿主底边，再往上长会被网页子窗口整块盖掉。
+         放大只放大里面的格子。网页渲染时整条栏都由网页自绘，这里隐藏。 -->
+    <Border x:Name="TrackBar" ZIndex="25" VerticalAlignment="Bottom" Height="12" Margin="0,0,0,10"
+            IsVisible="{Binding !IsWebStrip}" IsHitTestVisible="True" Background="{DynamicResource ReaderChromeBottomBrush}">
       <controls:PageTrack x:Name="Track" Height="6" Margin="24,0" VerticalAlignment="Center"
                           Pages="{Binding TrackPages}"
                           CurrentIndex="{Binding TrackIndex}"

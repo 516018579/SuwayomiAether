@@ -1046,6 +1046,16 @@ public partial class ReaderViewModel : ViewModelBase
             await BuildStripAsync().ConfigureAwait(true);
             _trackChapter = -1;
             RebuildTrackForChapter(_chapterIndex);
+
+            // 切到条漫时同样要对齐当前页：网页打开就落在读者刚才看的那一页，
+            // 页码与底部进度也按它起算。
+            var stripAt = StripIndexForChapterPage(CurrentIndex);
+            if (stripAt >= 0)
+            {
+                _activeStripIndex = stripAt;
+            }
+
+            TrackIndex = CurrentIndex;
         }
         else
         {
@@ -1191,6 +1201,17 @@ public partial class ReaderViewModel : ViewModelBase
                 await BuildStripAsync().ConfigureAwait(true);
                 _trackChapter = -1;
                 RebuildTrackForChapter(_chapterIndex);
+
+                // 恢复阅读时条带位置要在一开始就对齐上次那一页：网页第一次打开是按
+                // 这里的条带索引定位的。若还停在 BuildStripAsync 给的第 0 页，读者
+                // 会先看到第一页，页码与底部进度也跟着错，直到网页回报滚动位置才纠正。
+                var resumeStrip = StripIndexForChapterPage(resume);
+                if (resumeStrip >= 0)
+                {
+                    _activeStripIndex = resumeStrip;
+                }
+
+                TrackIndex = resume;
             }
             else
             {

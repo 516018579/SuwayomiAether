@@ -238,6 +238,15 @@ public partial class ReaderView : UserControl
         _stripSyncTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(380), DispatcherPriority.Background, OnStripSyncSettled);
         Track.PageClicked += OnTrackPageClicked;
 
+        // 明暗切换时网页里那颗自绘进度条与按钮组要换配色（两套 CSS 变量在 body 的类上）。
+        ActualThemeVariantChanged += (_, _) =>
+        {
+            if (_vm is { IsWebStrip: true })
+            {
+                PushWebTrack();
+            }
+        };
+
         // 条带一重新布局就修正偏移：上方有页面落定时锚点会被推走，这里把位移补回去。
         StripPanel.LayoutUpdated += (_, _) => CompensateLayout();
 
@@ -619,6 +628,24 @@ public partial class ReaderView : UserControl
                 pages.Add(new WebtoonWebPage(page.Source, page.Aspect));
             }
 
+            // 进度条与按钮组的种子必须在 SetDocument 之前写好：文档 HTML 里的
+            // window.__trackSeed 是生成那一刻取值的，晚于 SetDocument 再 SetTrack 只改到
+            // 宿主字段，网页拿到的仍是 0 页、0 个格子的空种子（进度条空白、页码 0 / 0）。
+            var seedCells = vm.TrackPages;
+            var seedCached = new bool[seedCells.Count];
+            for (var seedIndex = 0; seedIndex < seedCells.Count; seedIndex++)
+            {
+                seedCached[seedIndex] = seedCells[seedIndex].IsCached;
+            }
+
+            _webHost.SetTrack(
+                ActualThemeVariant != Avalonia.Styling.ThemeVariant.Light,
+                vm.TrackIndex,
+                seedCells.Count,
+                seedCached,
+                vm.CanGoPrevChapter,
+                vm.CanGoNextChapter);
+
             _webHost.SetModelChoices(vm.ModelChoices, vm.ActiveModelId);
             _webHost.SetDocument(new WebtoonWebDocument(pages, ReaderStageColor()));
 
@@ -652,6 +679,10 @@ public partial class ReaderView : UserControl
         {
             view.Source = new Uri($"{_webHost.BaseUrl}#p={Math.Clamp(vm.WebPageIndex, 0, vm.Strip.Count - 1)}");
         }
+
+        // 文档没换（视图被复用到同一话）时，网页里的轨道与页码可能是上一次留下的：
+        // 立刻再推一次，进入界面时就不用等滚动回报才显示正确。
+        PushWebTrack();
     }
 
     /// <summary>条带指纹：首尾两页的身份加页数，条带被重建（换话）时才变。</summary>
@@ -732,6 +763,36 @@ public partial class ReaderView : UserControl
         }
     }
 
+    /// <summary>
+    /// 调网页脚本，容忍「文档还没加载完」：WebView2 这时会抛
+    /// 「Unable to invoke script before any page was loaded」。
+    /// 这不是错误——页面自己会按地址里的页码定位，宿主该补的状态等 ready 消息后再推。
+    /// 放任它上抛的话，异常会沿换话链路冒到 LoadChapterAsync 的 catch，
+    /// 把整话内容清空成失败遮罩（表现就是刚进阅读器先看到重试界面、进度条空白、页码归零）。
+    /// </summary>
+    private async Task<bool> TryInvokeWebAsync(string script, NativeWebView? view = null)
+    {
+        var target = view ?? _webView;
+        if (target is null)
+        {
+            return false;
+        }
+
+        try
+        {
+            await target.InvokeScript(script).ConfigureAwait(true);
+            return true;
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
     /// <summary>把网页滚到指定页：跳页、恢复进度、点击轨道都走这里。</summary>
     private async Task ScrollWebToPageAsync(int pageIndex)
     {
@@ -754,7 +815,7 @@ public partial class ReaderView : UserControl
         vm.SetWebPageIndex(target, 0);
         if (_webView is not null)
         {
-            await _webView.InvokeScript($"window.__go && window.__go({target});").ConfigureAwait(true);
+            await TryInvokeWebAsync($"window.__go && window.__go({target});").ConfigureAwait(true);
         }
     }
 
@@ -1087,9 +1148,23 @@ public partial class ReaderView : UserControl
                 // 并且还要等一次网络取图才继续。
                 MaybeAppendWebChapter(vm, index);
             }
-            else if (kind == "key")
+            else if (kind == "ready")
             {
-                // 焦点在网页里时，快捷键由页面转发回来，走和原生一样的命令。
+                // 网页文档加载完成：这时宿主侧的轨道与页码才是准的（建文档那一刻条带可能
+                // 还没建好轨道），补推一次，进入界面不用等第一次滚动才显示正确。
+                PushWebTrack();
+            }
+            else if (kind == "nav")
+            {
+                // 网页自绘的底部进度条被点了：i 是话内页号，换算成条带索引再滚过去。
+                var target = vm.StripIndexForChapterPage(index);
+                if (target >= 0)
+                {
+                    _ = ScrollWebToPageAsync(target);
+                }
+            }
+            else if (kind == "key")
+            {                // 焦点在网页里时，快捷键由页面转发回来，走和原生一样的命令。
                 var key = root.TryGetProperty("k", out var keyElement) ? keyElement.GetString() : null;
 
                 // 章节浮层是宿主自己的界面：它开着的时候网页不该再抢键，
@@ -1334,10 +1409,10 @@ public partial class ReaderView : UserControl
             }
 
             var json = System.Text.Json.JsonSerializer.Serialize(payload);
-            await view.InvokeScript($"window.__append && window.__append({json});").ConfigureAwait(true);
+            await TryInvokeWebAsync($"window.__append && window.__append({json});", view).ConfigureAwait(true);
 
             var trJson = "[" + string.Join(",", translations) + "]";
-            await view.InvokeScript($"window.__trAdd && window.__trAdd({from}, {trJson});").ConfigureAwait(true);
+            await TryInvokeWebAsync($"window.__trAdd && window.__trAdd({from}, {trJson});", view).ConfigureAwait(true);
 
             // 继续预热再下一话：读者滚到底的速度通常比取页面快。
             _ = vm.ExtendStripAsync(1);
@@ -1394,6 +1469,53 @@ public partial class ReaderView : UserControl
         var json = System.Text.Json.JsonSerializer.Serialize(text);
         _ = _webView.InvokeScript(
             $"window.__status && window.__status({json}, {(spin ? "true" : "false")});");
+    }
+
+    /// <summary>
+    /// 底部进度条与右下角按钮组在网页渲染时交给页面自己画：内嵌网页是独立原生表面，
+    /// 宿主画在这个位置的控件会被整块盖住。这里把页码、格子缓存标记与导航可用性推过去。
+    /// </summary>
+    private void PushWebTrack()
+    {
+        if (_webHost is not { } host || _vm is not { } vm)
+        {
+            return;
+        }
+
+        var cells = vm.TrackPages;
+        var cached = new bool[cells.Count];
+        for (var i = 0; i < cells.Count; i++)
+        {
+            cached[i] = cells[i].IsCached;
+        }
+
+        var dark = ActualThemeVariant != Avalonia.Styling.ThemeVariant.Light;
+        host.SetTrack(dark, vm.TrackIndex, cells.Count, cached, vm.CanGoPrevChapter, vm.CanGoNextChapter);
+
+        if (_webView is null)
+        {
+            return;
+        }
+
+        var builder = new System.Text.StringBuilder(cached.Length * 2 + 112);
+        builder.Append("window.__track && window.__track({d:").Append(dark ? "true" : "false")
+            .Append(",i:").Append(Math.Max(0, vm.TrackIndex))
+            .Append(",n:").Append(cells.Count)
+            .Append(",p:").Append(vm.CanGoPrevChapter ? "true" : "false")
+            .Append(",x:").Append(vm.CanGoNextChapter ? "true" : "false")
+            .Append(",c:[");
+        for (var i = 0; i < cached.Length; i++)
+        {
+            if (i > 0)
+            {
+                builder.Append(',');
+            }
+
+            builder.Append(cached[i] ? '1' : '0');
+        }
+
+        builder.Append("]});");
+        _ = _webView.InvokeScript(builder.ToString());
     }
 
     /// <summary>
@@ -2130,6 +2252,18 @@ public partial class ReaderView : UserControl
             }
 
             PushWebStatus();
+            return;
+        }
+
+        // 进度条格子、当前页与上下话可用性变了：网页自绘的轨道要跟着重画。
+        if (e.PropertyName is nameof(ReaderViewModel.TrackIndex) or nameof(ReaderViewModel.TrackPages)
+            or nameof(ReaderViewModel.CanGoPrevChapter) or nameof(ReaderViewModel.CanGoNextChapter))
+        {
+            if (_vm is { IsWebStrip: true })
+            {
+                PushWebTrack();
+            }
+
             return;
         }
 
@@ -2883,7 +3017,7 @@ public partial class ReaderView : UserControl
         }
 
         var json = JsonSerializer.Serialize(payload, WebJsonOptions);
-        await _webView.InvokeScript($"window.__shotSet && window.__shotSet({json});").ConfigureAwait(true);
+        await TryInvokeWebAsync($"window.__shotSet && window.__shotSet({json});").ConfigureAwait(true);
     }
 
     private static readonly JsonSerializerOptions WebJsonOptions = new()

@@ -58,6 +58,16 @@ public sealed class WebtoonWebHost : IAsyncDisposable
     private double _translationOpacity = 0.94;
     private double _translationScale = 1.0;
 
+    /// <summary>浅色主题：轨道与浮动按钮组的取色要跟着翻过来，<c>body</c> 上挂 dark/light 类。</summary>
+    private bool _dark = true;
+
+    /// <summary>底部进度条与右下角按钮组的状态：当前页、总页数、哪些页已缓存、导航按钮可用性。</summary>
+    private int _trackIndex;
+    private int _trackCount;
+    private IReadOnlyList<bool> _trackCached = Array.Empty<bool>();
+    private bool _trackCanPrev;
+    private bool _trackCanNext;
+
     /// <summary>当前要在网页底部显示的状态提示；空串表示不显示。</summary>
     private volatile string _statusText = string.Empty;
     private volatile bool _statusSpinner;
@@ -127,6 +137,20 @@ public sealed class WebtoonWebHost : IAsyncDisposable
     {
         _statusText = string.IsNullOrWhiteSpace(text) ? string.Empty : text.Trim();
         _statusSpinner = spinner;
+    }
+
+    /// <summary>
+    /// 记下底部进度条与右下角按钮组的状态：这一话的页数、当前是第几页、
+    /// 哪些页已经缓存、以及章节导航按钮是否可用。网页下一次排版直接用它画。
+    /// </summary>
+    public void SetTrack(bool dark, int currentIndex, int pageCount, IReadOnlyList<bool> cached, bool canPrev, bool canNext)
+    {
+        _dark = dark;
+        _trackIndex = currentIndex;
+        _trackCount = pageCount;
+        _trackCached = cached;
+        _trackCanPrev = canPrev;
+        _trackCanNext = canNext;
     }
 
     public void SetPageTranslation(int index, IReadOnlyList<WebtoonWebBlock>? blocks)
@@ -401,7 +425,7 @@ public sealed class WebtoonWebHost : IAsyncDisposable
         builder.Append("@keyframes shotpulse{0%,100%{opacity:0.62;}50%{opacity:1;}}\n");
         // 翻译状态胶囊画在网页里：内嵌网页是一块独立的原生表面，Avalonia 的浮层压不到它上面，
         // 状态提示只能由页面自己画，否则会被整块盖住。
-        builder.Append("#status{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);display:none;align-items:center;");
+        builder.Append("#status{position:fixed;left:50%;bottom:44px;transform:translateX(-50%);display:none;align-items:center;");
         builder.Append("gap:9px;max-width:520px;padding:9px 14px;border-radius:12px;background:rgba(20,22,30,0.92);");
         builder.Append("border:1px solid rgba(255,255,255,0.14);color:#c9cede;z-index:9;pointer-events:none;");
         builder.Append("box-shadow:0 10px 30px rgba(0,0,0,0.45);");
@@ -446,9 +470,60 @@ public sealed class WebtoonWebHost : IAsyncDisposable
         builder.Append("::-webkit-scrollbar-track{background:transparent;}\n");
         builder.Append("::-webkit-scrollbar-thumb{background:rgba(128,128,140,0.55);border-radius:3px;}\n");
         builder.Append("::-webkit-scrollbar-thumb:hover{background:rgba(128,128,140,0.8);}\n");
-        builder.Append("</style>\n</head>\n<body>\n");
+        // 条带滚到底后底部留一条空白，免得最后一页被自绘的进度条与按钮组压住。
+        builder.Append("#bot{margin-bottom:56px;}\n");
+        // 底部进度条与右下角按钮组：内嵌网页是一块独立的原生表面，Avalonia 画在这里的
+        // 浮动控件会被整块盖住，看不见也点不到。所以这两样改由页面自己画，
+        // 宿主只把页码、轨道格子与按钮可用状态推过来（window.__track）。
+        builder.Append("#track{position:fixed;left:0;right:0;bottom:0;height:22px;z-index:20;");
+        builder.Append("display:flex;align-items:flex-end;padding:0 24px 10px;box-sizing:border-box;}\n");
+        builder.Append("#track .c{flex:1 1 0;height:6px;min-width:1px;border-radius:2.5px;");
+        builder.Append("background:var(--cell);transition:height 0.14s ease-out,background-color 0.12s;cursor:default;}\n");
+        builder.Append("#track .c.on{background:var(--cellOn);}\n");
+        builder.Append("#track .c.cur{background:var(--cur);}\n");
+        builder.Append("#track .c.hov{background:var(--hov);}\n");
+        builder.Append("#track:hover .c{height:10px;}\n");
+        builder.Append("#nav{position:fixed;right:22px;bottom:32px;z-index:21;display:flex;flex-direction:column;");
+        builder.Append("align-items:center;gap:8px;}\n");
+        builder.Append("#nav .grp{display:flex;flex-direction:column;align-items:center;width:40px;padding:3px;");
+        builder.Append("box-sizing:border-box;border-radius:15px;background:var(--grpBg);border:1px solid var(--grpBd);");
+        builder.Append("box-shadow:0 8px 22px rgba(0,0,0,0.30);}\n");
+        builder.Append("#nav .it{display:flex;align-items:center;justify-content:center;width:34px;height:30px;");
+        builder.Append("box-sizing:border-box;border:0;border-radius:11px;background:transparent;color:var(--navFg);");
+        builder.Append("font:600 11.5px/1 -apple-system,\"Segoe UI\",\"Microsoft YaHei\",sans-serif;padding:0;");
+        builder.Append("appearance:none;-webkit-appearance:none;cursor:default;}\n");
+        builder.Append("#nav .tot{color:var(--navFgDim);font-weight:500;}\n");
+        builder.Append("#nav .btn:hover{background:var(--navHover);}\n");
+        builder.Append("#nav .btn:disabled{opacity:0.34;background:transparent;}\n");
+        builder.Append("#nav .sp{width:22px;height:1px;background:var(--navSep);margin:2px 0;flex:none;}\n");
+        // 图标跟原生 FloatingButtonGroup 一致：ArcIcons 就是 Lucide 24×24、1.75 stroke 的描边图。
+        builder.Append("#nav svg{width:16px;height:16px;display:block;fill:none;stroke:currentColor;");
+        builder.Append("stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;}\n");
+        // 浅色主题下轨道与按钮改用深色系，跟原生 PageTrack / FloatingButtonGroup 的取色一致。
+        builder.Append("body.dark{--cell:rgba(255,255,255,0.12);--cellOn:rgba(255,255,255,0.55);");
+        builder.Append("--cur:#8b7bff;--hov:#a89cff;--grpBg:rgba(20,22,30,0.78);");
+        builder.Append("--grpBd:rgba(255,255,255,0.10);--navFg:#e6e9f2;--navFgDim:#8b93a6;");
+        builder.Append("--navHover:rgba(255,255,255,0.10);--navSep:rgba(255,255,255,0.12);}\n");
+        builder.Append("body.light{--cell:rgba(27,32,48,0.13);--cellOn:rgba(59,66,88,0.70);");
+        builder.Append("--cur:#6b5cff;--hov:#8b7bff;--grpBg:rgba(255,255,255,0.88);");
+        builder.Append("--grpBd:rgba(20,24,38,0.10);--navFg:#2b3142;--navFgDim:#7b8398;");
+        builder.Append("--navHover:rgba(20,24,38,0.07);--navSep:rgba(20,24,38,0.10);}\n");
+        builder.Append("</style>\n</head>\n<body class=\"").Append(_dark ? "dark" : "light").Append("\">\n");
 
         builder.Append("<div id=\"top\"></div>\n<div id=\"view\"></div>\n<div id=\"bot\"></div>\n");
+        // 底部进度条与右下角按钮组的空壳：内容由脚本按宿主推来的状态填。
+        builder.Append("<div id=\"track\"></div>\n");
+        builder.Append("<div id=\"nav\">");
+        builder.Append("<div class=\"grp\"><span class=\"it\" id=\"navCur\">1</span>");
+        builder.Append("<span class=\"sp\"></span><span class=\"it tot\" id=\"navTot\">1</span></div>");
+        builder.Append("<div class=\"grp\"><button class=\"it btn\" id=\"navPick\" type=\"button\" title=\"选择章节（L）\">");
+        builder.Append("<svg viewBox=\"0 0 24 24\"><path d=\"M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01\"/></svg></button>");
+        builder.Append("<span class=\"sp\"></span>");
+        builder.Append("<button class=\"it btn\" id=\"navPrev\" type=\"button\" title=\"上一话（[）\">");
+        builder.Append("<svg viewBox=\"0 0 24 24\"><path d=\"m15 18-6-6 6-6\"/></svg></button>");
+        builder.Append("<button class=\"it btn\" id=\"navNext\" type=\"button\" title=\"下一话（]）\">");
+        builder.Append("<svg viewBox=\"0 0 24 24\"><path d=\"m9 18 6-6-6-6\"/></svg></button>");
+        builder.Append("</div></div>\n");
         // 状态胶囊的初始内容直接写进 HTML：翻译可能在上一次导航就已经开始了，
         // 重新排版时不能让它先白一下再出现。
         var status = _statusText;
@@ -532,6 +607,27 @@ public sealed class WebtoonWebHost : IAsyncDisposable
         }
 
         builder.Append("];</script>\n");
+
+        // 底部进度条与右下角按钮组的种子状态：页码、总页数、缓存标记、导航可用性。
+        // 脚本末尾会取走这份种子画第一次，之后宿主用 window.__track(...) 覆盖式更新。
+        builder.Append("<script>window.__trackSeed={\"d\":").Append(_dark ? "true" : "false")
+            .Append(",\"i\":").Append(Math.Max(0, _trackIndex))
+            .Append(",\"n\":").Append(Math.Max(0, _trackCount))
+            .Append(",\"p\":").Append(_trackCanPrev ? "true" : "false")
+            .Append(",\"x\":").Append(_trackCanNext ? "true" : "false")
+            .Append(",\"c\":[");
+        var seedCached = _trackCached;
+        for (var i = 0; i < seedCached.Count; i++)
+        {
+            if (i > 0)
+            {
+                builder.Append(',');
+            }
+
+            builder.Append(seedCached[i] ? '1' : '0');
+        }
+
+        builder.Append("]};</script>\n");
 
         // 气泡表同样先交给脚本：网页要重建节点（滚出去再滚回来）时从这里取。
         var table = _translations;
@@ -625,8 +721,10 @@ public sealed class WebtoonWebHost : IAsyncDisposable
     img.alt = '第 ' + (k + 1) + ' 页';
 
     // 每一页的补试状态放在页节点上：节点被窗口裁掉时一起丢掉，重建时从零开始。
-    // MAXTRY 是「默认重试 3 次」，之后每次重新滚回视口再补一次（见 armRevisit）。
-    var MAXTRY = 3;
+    // MAXTRY 是「默认重试 5 次」，之后每次重新滚回视口再补一次（见 armRevisit）。
+    // 首屏是十几张图一起发出去的，源站偶发的拒绝/超时最密，次数和间隔都要留够，
+    // 否则一进界面就会满屏「重新加载这一页」，而滚动一下又全都好了。
+    var MAXTRY = 5;
     box.__tries = 0;
     box.__revisit = true;
 
@@ -635,15 +733,21 @@ public sealed class WebtoonWebHost : IAsyncDisposable
     }
 
     function fail() {
-      box.classList.add('failed');
-      send({ t: 'fail', i: k });
+      // 次数用尽也别立刻挂出重试按钮：刚进入时整批图片在抢带宽，晚一拍补上的
+      // 概率还不低。这段延迟里图片自己好了（load 会清掉 __tries），按钮就不出现。
+      setTimeout(function () {
+        if (box.__tries >= MAXTRY) {
+          box.classList.add('failed');
+          send({ t: 'fail', i: k });
+        }
+      }, 1400);
     }
 
     img.addEventListener('error', function () {
       if (box.__tries < MAXTRY) {
         // 自动补试：读者看到的是「还在加载」，不是「坏了，得我自己点一下」。
-        // 退避与宿主侧一致（300/900/1800ms），偶发的 5xx 往往一两秒就过去了。
-        var wait = [300, 900, 1800][Math.min(box.__tries, 2)];
+        // 退避与宿主侧一致（300/800/1600/2800/4000ms），偶发的 5xx 往往一两秒就过去了。
+        var wait = [300, 800, 1600, 2800, 4000][Math.min(box.__tries, 4)];
         box.__tries++;
         setTimeout(function () { load(true); }, wait);
         return;
@@ -1443,6 +1547,82 @@ public sealed class WebtoonWebHost : IAsyncDisposable
     toastTimer = setTimeout(function () { toastEl.classList.remove('on'); toastTimer = 0; }, 4500);
   };
 
+  // 底部进度条与右下角按钮组：画在网页里，宿主只推状态（页码 / 格子缓存标记 / 导航可用性）。
+  var trackEl = document.getElementById('track');
+  var navCurEl = document.getElementById('navCur');
+  var navTotEl = document.getElementById('navTot');
+  var navPrevEl = document.getElementById('navPrev');
+  var navNextEl = document.getElementById('navNext');
+  var navPickEl = document.getElementById('navPick');
+  var trackCells = [];
+
+  function layoutTrack(n) {
+    if (!trackEl) { return; }
+    while (trackCells.length > n) { trackEl.removeChild(trackCells.pop()); }
+    while (trackCells.length < n) {
+      var cell = document.createElement('div');
+      cell.className = 'c';
+      cell.setAttribute('data-i', String(trackCells.length));
+      trackEl.appendChild(cell);
+      trackCells.push(cell);
+    }
+  }
+
+  function paintTrack(st) {
+    if (!trackEl) { return; }
+    var n = st.n | 0;
+    if (n < 0) { n = 0; }
+    layoutTrack(n);
+    var cur = st.i | 0;
+    var cached = st.c || [];
+    for (var k = 0; k < trackCells.length; k++) {
+      var cell = trackCells[k];
+      cell.classList.toggle('cur', k === cur);
+      cell.classList.toggle('on', k !== cur && !!cached[k]);
+    }
+    if (navCurEl) { navCurEl.textContent = String(n > 0 ? Math.min(cur + 1, n) : 0); }
+    if (navTotEl) { navTotEl.textContent = String(n); }
+    if (navPrevEl) { navPrevEl.disabled = !st.p; }
+    if (navNextEl) { navNextEl.disabled = !st.x; }
+  }
+
+  // 宿主的推送入口：整块状态覆盖式更新，格子数量变化时重建。
+  window.__track = function (st) {
+    if (!st) { return; }
+    // 明暗跟着宿主切：两套 CSS 变量挂在 body 的 class 上。
+    if (typeof st.d === 'boolean') {
+      document.body.classList.toggle('dark', st.d);
+      document.body.classList.toggle('light', !st.d);
+    }
+    window.__trackState = { i: st.i | 0, n: st.n | 0, p: !!st.p, x: !!st.x, c: st.c || [] };
+    paintTrack(window.__trackState);
+  };
+
+  if (trackEl) {
+    trackEl.addEventListener('pointerover', function (ev) {
+      var cell = ev.target && ev.target.classList && ev.target.classList.contains('c') ? ev.target : null;
+      if (!cell) { return; }
+      cell.classList.add('hov');
+      var i = Number(cell.getAttribute('data-i'));
+      if (navCurEl) { navCurEl.textContent = String(i + 1); }
+    });
+    trackEl.addEventListener('pointerout', function (ev) {
+      var cell = ev.target && ev.target.classList && ev.target.classList.contains('c') ? ev.target : null;
+      if (!cell) { return; }
+      cell.classList.remove('hov');
+      if (navCurEl && window.__trackState) { navCurEl.textContent = String((window.__trackState.i | 0) + 1); }
+    });
+    trackEl.addEventListener('click', function (ev) {
+      var cell = ev.target && ev.target.classList && ev.target.classList.contains('c') ? ev.target : null;
+      if (!cell) { return; }
+      send({ t: 'nav', i: Number(cell.getAttribute('data-i')) });
+    });
+  }
+
+  if (navPickEl) { navPickEl.addEventListener('click', function () { send({ t: 'key', k: 'picker' }); }); }
+  if (navPrevEl) { navPrevEl.addEventListener('click', function () { send({ t: 'key', k: 'prevchapter' }); }); }
+  if (navNextEl) { navNextEl.addEventListener('click', function () { send({ t: 'key', k: 'nextchapter' }); }); }
+
   window.__append = function (items) {
     if (!items || !items.length) { return; }
     for (var k = 0; k < items.length; k++) {
@@ -1486,12 +1666,17 @@ public sealed class WebtoonWebHost : IAsyncDisposable
   window.__pages = null;
   for (var n = 0; n < seed.length; n++) { list.push({ a: seed[n].a > 0.01 ? seed[n].a : 0.695 }); }
   measure();
+
+  // 进度条与按钮组先按宿主给的种子画一次，之后的更新都走 window.__track。
+  if (window.__track) { window.__track(window.__trackSeed || null); }
+  window.__trackSeed = null;
   render(true);
 
   var match = /^#p=(\d+)/.exec(window.location.hash || '');
   if (match) { window.__go(Number(match[1])); }
 
   queue();
+  send({t:'ready'});
 })();
 </script>
 """;
