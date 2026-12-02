@@ -1163,6 +1163,26 @@ public partial class ReaderView : UserControl
                     _ = ScrollWebToPageAsync(target);
                 }
             }
+            else if (kind == "picker")
+            {
+                // 网页里点了「章节」：原生浮层在网页模式下会被整块盖住，改由页面自己弹。
+                PushWebPicker();
+            }
+            else if (kind == "pickmode")
+            {
+                // 网页弹层里切了方块 / 列表：写回同一个视图模式属性，下次再打开还是这个视图。
+                vm.IsChapterGridMode = root.TryGetProperty("g", out var gridElement)
+                    && gridElement.ValueKind == System.Text.Json.JsonValueKind.Number
+                    && gridElement.GetInt32() == 1;
+            }
+            else if (kind == "chapter")
+            {
+                // 网页弹层里选了一话：i 是 Chapters 里的原始索引，走和原生列表同一条换话命令。
+                if (index >= 0 && index < vm.Chapters.Count)
+                {
+                    vm.OpenChapterCommand.Execute(vm.Chapters[index]);
+                }
+            }
             else if (kind == "key")
             {                // 焦点在网页里时，快捷键由页面转发回来，走和原生一样的命令。
                 var key = root.TryGetProperty("k", out var keyElement) ? keyElement.GetString() : null;
@@ -1472,6 +1492,57 @@ public partial class ReaderView : UserControl
     }
 
     /// <summary>
+    /// 章节选择弹层在网页渲染时交给页面自己画：原生浮层压不到 WebView2 上，
+    /// 读者既看不见也点不到。这里把整份章节清单（编号、进度行、是否当前）推过去，
+    /// 页面里的搜索与点选都在网页内完成，选中的原始索引再送回宿主换话。
+    /// </summary>
+    private void PushWebPicker()
+    {
+        if (_vm is not { } vm || _webView is null || vm.Chapters.Count == 0)
+        {
+            return;
+        }
+
+        var current = 0;
+        for (var i = 0; i < vm.Chapters.Count; i++)
+        {
+            if (ReferenceEquals(vm.Chapters[i], vm.Chapter))
+            {
+                current = i;
+                break;
+            }
+        }
+
+        var builder = new System.Text.StringBuilder(vm.Chapters.Count * 72 + 128);
+        builder.Append("window.__picker && window.__picker({s:")
+            .Append(System.Text.Json.JsonSerializer.Serialize($"共 {vm.Chapters.Count} 话"))
+            .Append(",i:").Append(current)
+            .Append(",g:").Append(vm.IsChapterGridMode ? "1" : "0")
+            .Append(",list:[");
+        for (var i = 0; i < vm.Chapters.Count; i++)
+        {
+            var chapter = vm.Chapters[i];
+            if (i > 0)
+            {
+                builder.Append(',');
+            }
+
+            var line = string.IsNullOrWhiteSpace(chapter.PickerLine) ? chapter.TitleLabel : chapter.PickerLine;
+            builder.Append("{i:").Append(i)
+                .Append(",n:").Append(System.Text.Json.JsonSerializer.Serialize(chapter.NumberLabel))
+                .Append(",t:").Append(System.Text.Json.JsonSerializer.Serialize(line))
+                .Append(",s:").Append(System.Text.Json.JsonSerializer.Serialize(chapter.ShortNumber))
+                .Append(",h:").Append(System.Text.Json.JsonSerializer.Serialize(chapter.FullTitleHint))
+                .Append(",r:").Append(chapter.HasProgress ? "1" : "0")
+                .Append(",c:").Append(ReferenceEquals(chapter, vm.Chapter) ? "1" : "0")
+                .Append('}');
+        }
+
+        builder.Append("]});");
+        _ = TryInvokeWebAsync(builder.ToString());
+    }
+
+    /// <summary>
     /// 底部进度条与右下角按钮组在网页渲染时交给页面自己画：内嵌网页是独立原生表面，
     /// 宿主画在这个位置的控件会被整块盖住。这里把页码、格子缓存标记与导航可用性推过去。
     /// </summary>
@@ -1639,6 +1710,7 @@ public partial class ReaderView : UserControl
         {
             _vm.PropertyChanged -= OnViewModelPropertyChanged;
             _vm.ChapterPickerOpening -= CaptureWebStillBeforePickerAsync;
+            _vm.WebPickerRequested -= PushWebPicker;
             _vm.Strip.CollectionChanged -= OnStripChanged;
             _vm.ShotOverlays.CollectionChanged -= OnShotOverlaysChanged;
             foreach (var page in _hookedPages)
@@ -1655,6 +1727,7 @@ public partial class ReaderView : UserControl
         {
             _vm.PropertyChanged += OnViewModelPropertyChanged;
             _vm.ChapterPickerOpening += CaptureWebStillBeforePickerAsync;
+            _vm.WebPickerRequested += PushWebPicker;
             _vm.Strip.CollectionChanged += OnStripChanged;
             _vm.ShotOverlays.CollectionChanged += OnShotOverlaysChanged;
             _vm.ResumeHandler = ResumeToPageAsync;
@@ -1672,7 +1745,8 @@ public partial class ReaderView : UserControl
     /// </summary>
     private async Task CaptureWebStillBeforePickerAsync()
     {
-        if (_vm is not { IsWebStripLive: true })
+        // 网页模式下的章节弹层由页面自己画，背后就是活的网页，不需要定格截图。
+        if (_vm is null || _vm.IsWebStrip || !_vm.IsWebStripLive)
         {
             WebStill.Source = null;
             return;

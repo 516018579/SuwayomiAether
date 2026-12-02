@@ -496,6 +496,12 @@ public sealed class WebtoonWebHost : IAsyncDisposable
         builder.Append("#nav .btn:hover{background:var(--navHover);}\n");
         builder.Append("#nav .btn:disabled{opacity:0.34;background:transparent;}\n");
         builder.Append("#nav .sp{width:22px;height:1px;background:var(--navSep);margin:2px 0;flex:none;}\n");
+        builder.Append("#nav .it[data-tip]{position:relative;}\n");
+        builder.Append("#nav .it[data-tip]::after{content:attr(data-tip);position:absolute;right:calc(100% + 8px);top:50%;");
+        builder.Append("transform:translateY(-50%);white-space:nowrap;padding:3px 7px;border-radius:6px;");
+        builder.Append("background:rgba(18,20,26,0.92);color:#fff;font-size:11px;font-weight:500;line-height:1.3;");
+        builder.Append("opacity:0;pointer-events:none;transition:opacity .12s ease;}\n");
+        builder.Append("#nav .it[data-tip]:hover::after{opacity:1;}\n");
         // 图标跟原生 FloatingButtonGroup 一致：ArcIcons 就是 Lucide 24×24、1.75 stroke 的描边图。
         builder.Append("#nav svg{width:16px;height:16px;display:block;fill:none;stroke:currentColor;");
         builder.Append("stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;}\n");
@@ -503,11 +509,81 @@ public sealed class WebtoonWebHost : IAsyncDisposable
         builder.Append("body.dark{--cell:rgba(255,255,255,0.12);--cellOn:rgba(255,255,255,0.55);");
         builder.Append("--cur:#8b7bff;--hov:#a89cff;--grpBg:rgba(20,22,30,0.78);");
         builder.Append("--grpBd:rgba(255,255,255,0.10);--navFg:#e6e9f2;--navFgDim:#8b93a6;");
-        builder.Append("--navHover:rgba(255,255,255,0.10);--navSep:rgba(255,255,255,0.12);}\n");
+        builder.Append("--navHover:rgba(255,255,255,0.10);--navSep:rgba(255,255,255,0.12);");
+        builder.Append("--pickBg:rgba(20,22,30,0.88);--pickBd:rgba(255,255,255,0.12);--pickFg:#e6e9f2;");
+        builder.Append("--pickDim:#8b93a6;--pickHover:rgba(255,255,255,0.08);--pickCur:rgba(139,123,255,0.20);");
+        builder.Append("--pickInput:rgba(255,255,255,0.06);--pickNoBg:rgba(255,255,255,0.08);}\n");
         builder.Append("body.light{--cell:rgba(27,32,48,0.13);--cellOn:rgba(59,66,88,0.70);");
         builder.Append("--cur:#6b5cff;--hov:#8b7bff;--grpBg:rgba(255,255,255,0.88);");
         builder.Append("--grpBd:rgba(20,24,38,0.10);--navFg:#2b3142;--navFgDim:#7b8398;");
-        builder.Append("--navHover:rgba(20,24,38,0.07);--navSep:rgba(20,24,38,0.10);}\n");
+        builder.Append("--navHover:rgba(20,24,38,0.07);--navSep:rgba(20,24,38,0.10);");
+        builder.Append("--pickBg:rgba(255,255,255,0.93);--pickBd:rgba(20,24,38,0.12);--pickFg:#2b3142;");
+        builder.Append("--pickDim:#7b8398;--pickHover:rgba(20,24,38,0.06);--pickCur:rgba(107,92,255,0.14);");
+        builder.Append("--pickInput:rgba(20,24,38,0.05);--pickNoBg:rgba(20,24,38,0.07);}\n");
+        // 章节选择弹层：网页是独立原生表面，原生浮层压不到它上面，网页模式下由页面自己画一份。
+        // 整份章节清单与当前项由宿主调 window.__picker(json) 推来，点一条把原始索引送回宿主。
+        builder.Append("#picker{position:fixed;inset:0;z-index:38;visibility:hidden;opacity:0;");
+        builder.Append("transition:opacity .16s ease,visibility 0s linear .16s;}\n");
+        builder.Append("#picker.on{visibility:visible;opacity:1;");
+        builder.Append("transition:opacity .16s ease,visibility 0s;}\n");
+        builder.Append("#picker .veil{position:absolute;inset:0;background:rgba(0,0,0,0.30);}\n");
+        builder.Append("#picker .sheet{position:absolute;right:22px;bottom:232px;width:440px;max-height:min(600px,70vh);");
+        builder.Append("display:flex;flex-direction:column;overflow:hidden;border-radius:16px;");
+        builder.Append("background:var(--pickBg);border:1px solid var(--pickBd);box-shadow:0 24px 60px rgba(0,0,0,0.34);");
+        builder.Append("backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);");
+        builder.Append("transform-origin:right bottom;transform:translateY(10px) scale(.94);");
+        builder.Append("transition:transform .2s cubic-bezier(.2,.9,.3,1);}\n");
+        builder.Append("#picker.on .sheet{transform:none;}\n");
+        builder.Append("#picker .hd{display:flex;align-items:center;gap:10px;padding:13px 10px 8px 16px;}\n");
+        builder.Append("#picker .hd .tt{flex:1;min-width:0;}\n");
+        builder.Append("#picker .hd .t1{font-size:13.5px;font-weight:600;line-height:1.2;color:var(--pickFg);}\n");
+        builder.Append("#picker .hd .t2{margin-top:3px;font-size:11px;font-weight:500;line-height:1.2;color:var(--pickDim);}\n");
+        builder.Append("#picker .hd .x{flex:none;position:relative;width:30px;height:30px;display:flex;align-items:center;justify-content:center;");
+        builder.Append("padding:0;border:0;border-radius:9px;background:transparent;color:var(--pickDim);cursor:default;}\n");
+        builder.Append("#picker .hd .x:hover{background:var(--pickHover);color:var(--pickFg);}\n");
+        builder.Append("#picker .hd .x svg{width:14px;height:14px;fill:none;stroke:currentColor;");
+        builder.Append("stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;}\n");
+        builder.Append("#picker .hd .x[data-tip]::after{content:attr(data-tip);position:absolute;top:calc(100% + 6px);right:0;");
+        builder.Append("white-space:nowrap;padding:3px 7px;border-radius:6px;background:rgba(18,20,26,0.92);color:#fff;");
+        builder.Append("font-size:11px;font-weight:500;line-height:1.3;opacity:0;pointer-events:none;transition:opacity .12s ease;}\n");
+        builder.Append("#picker .hd .x[data-tip]:hover::after{opacity:1;}\n");
+        builder.Append("#picker .sr{display:flex;padding:0 12px 10px 16px;}\n");
+        builder.Append("#picker .sr input{flex:1;min-width:0;width:100%;height:32px;box-sizing:border-box;border-radius:9px;");
+        builder.Append("border:1px solid var(--pickBd);background:var(--pickInput);color:var(--pickFg);");
+        builder.Append("padding:0 10px;font-size:12px;outline:none;}\n");
+        builder.Append("#picker .sr input::placeholder{color:var(--pickDim);}\n");
+        builder.Append("#picker .sr input:focus{border-color:var(--cur);}\n");
+        builder.Append("#picker .ls{flex:1;overflow-y:auto;padding:2px 8px 10px;}\n");
+        builder.Append("#picker .it2{display:flex;align-items:center;gap:9px;height:34px;padding:0 8px;border-radius:10px;cursor:default;}\n");
+        builder.Append("#picker .it2:hover{background:var(--pickHover);}\n");
+        builder.Append("#picker .it2.cur{background:var(--pickCur);}\n");
+        builder.Append("#picker .it2 .no{flex:none;min-width:58px;box-sizing:border-box;padding:2px 7px;border-radius:7px;");
+        builder.Append("background:var(--pickNoBg);color:var(--pickDim);font-size:10.5px;font-weight:600;");
+        builder.Append("text-align:center;white-space:nowrap;}\n");
+        builder.Append("#picker .it2.cur .no{color:var(--pickFg);}\n");
+        builder.Append("#picker .it2 .tx{flex:1;min-width:0;font-size:12px;color:var(--pickFg);white-space:nowrap;");
+        builder.Append("overflow:hidden;text-overflow:ellipsis;}\n");
+        builder.Append("#picker .it2 .now{flex:none;font-size:10px;font-weight:600;color:var(--cur);}\n");
+        builder.Append("#picker .empty{padding:20px 10px;text-align:center;font-size:12px;color:var(--pickDim);}\n");
+        builder.Append("#picker.grid .m-list{display:block;}\n");
+        builder.Append("#picker.list .m-grid{display:block;}\n");
+        builder.Append("#picker .m-grid,#picker .m-list{display:none;}\n");
+        builder.Append("#picker .ls.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(52px,1fr));");
+        builder.Append("gap:6px;align-content:start;}\n");
+        builder.Append("#picker .sq{height:38px;line-height:38px;padding:0 4px;text-align:center;border-radius:10px;");
+        builder.Append("background:var(--pickNoBg);color:var(--pickFg);font-size:11.5px;font-weight:600;cursor:default;");
+        builder.Append("white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}\n");
+        builder.Append("#picker .sq:hover{background:var(--pickHover);}\n");
+        builder.Append("#picker .sq.cur{background:var(--pickCur);color:var(--cur);}\n");
+        builder.Append("#picker .sq.read{color:var(--pickDim);}\n");
+        builder.Append("#picker .grid .empty{grid-column:1/-1;}\n");
+        // 方块格的提示：格子密集，tooltip 不能挂在格子里（会被滚动容器的 overflow 裁掉），
+        // 用一只固定的浮层，按悬停格子的位置现算坐标。
+        builder.Append("#pickTip{position:fixed;z-index:44;max-width:280px;padding:4px 8px;border-radius:6px;");
+        builder.Append("background:rgba(18,20,26,0.92);color:#fff;font-size:11px;font-weight:500;line-height:1.4;");
+        builder.Append("white-space:pre-line;pointer-events:none;opacity:0;transition:opacity .12s ease;");
+        builder.Append("box-shadow:0 6px 18px rgba(0,0,0,0.28);}\n");
+        builder.Append("#pickTip.on{opacity:1;}\n");
         builder.Append("</style>\n</head>\n<body class=\"").Append(_dark ? "dark" : "light").Append("\">\n");
 
         builder.Append("<div id=\"top\"></div>\n<div id=\"view\"></div>\n<div id=\"bot\"></div>\n");
@@ -516,14 +592,29 @@ public sealed class WebtoonWebHost : IAsyncDisposable
         builder.Append("<div id=\"nav\">");
         builder.Append("<div class=\"grp\"><span class=\"it\" id=\"navCur\">1</span>");
         builder.Append("<span class=\"sp\"></span><span class=\"it tot\" id=\"navTot\">1</span></div>");
-        builder.Append("<div class=\"grp\"><button class=\"it btn\" id=\"navPick\" type=\"button\" title=\"选择章节（L）\">");
+        builder.Append("<div class=\"grp\"><button class=\"it btn\" id=\"navPick\" type=\"button\" data-tip=\"选择章节（L）\">");
         builder.Append("<svg viewBox=\"0 0 24 24\"><path d=\"M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01\"/></svg></button>");
         builder.Append("<span class=\"sp\"></span>");
-        builder.Append("<button class=\"it btn\" id=\"navPrev\" type=\"button\" title=\"上一话（[）\">");
+        builder.Append("<button class=\"it btn\" id=\"navPrev\" type=\"button\" data-tip=\"上一话（[）\">");
         builder.Append("<svg viewBox=\"0 0 24 24\"><path d=\"m15 18-6-6 6-6\"/></svg></button>");
-        builder.Append("<button class=\"it btn\" id=\"navNext\" type=\"button\" title=\"下一话（]）\">");
+        builder.Append("<button class=\"it btn\" id=\"navNext\" type=\"button\" data-tip=\"下一话（]）\">");
         builder.Append("<svg viewBox=\"0 0 24 24\"><path d=\"m9 18 6-6-6-6\"/></svg></button>");
         builder.Append("</div></div>\n");
+        // 章节选择弹层的空壳：清单和当前项由宿主推来，脚本按数据填内容。
+        builder.Append("<div id=\"picker\"><div class=\"veil\"></div><div class=\"sheet\">");
+        builder.Append("<div class=\"hd\"><div class=\"tt\"><div class=\"t1\">选择章节</div>");
+        builder.Append("<div class=\"t2\" id=\"pickSum\"></div></div>");
+        builder.Append("<button class=\"x\" id=\"pickMode\" type=\"button\" data-tip=\"切换方块 / 列表\">");
+        builder.Append("<svg class=\"m-list\" viewBox=\"0 0 24 24\"><path d=\"M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01\"/></svg>");
+        builder.Append("<svg class=\"m-grid\" viewBox=\"0 0 24 24\"><rect width=\"7\" height=\"7\" x=\"3\" y=\"3\" rx=\"1\"/>");
+        builder.Append("<rect width=\"7\" height=\"7\" x=\"14\" y=\"3\" rx=\"1\"/><rect width=\"7\" height=\"7\" x=\"14\" y=\"14\" rx=\"1\"/>");
+        builder.Append("<rect width=\"7\" height=\"7\" x=\"3\" y=\"14\" rx=\"1\"/></svg></button>");
+        builder.Append("<button class=\"x\" id=\"pickClose\" type=\"button\" data-tip=\"关闭（Esc）\">");
+        builder.Append("<svg viewBox=\"0 0 24 24\"><path d=\"M18 6 6 18M6 6l12 12\"/></svg></button></div>");
+        builder.Append("<div class=\"sr\"><input id=\"pickSearch\" type=\"search\" ");
+        builder.Append("placeholder=\"搜索章节…\" autocomplete=\"off\"></div>");
+        builder.Append("<div class=\"ls\" id=\"pickList\"></div></div></div>\n");
+        builder.Append("<div id=\"pickTip\"></div>\n");
         // 状态胶囊的初始内容直接写进 HTML：翻译可能在上一次导航就已经开始了，
         // 重新排版时不能让它先白一下再出现。
         var status = _statusText;
@@ -1619,9 +1710,165 @@ public sealed class WebtoonWebHost : IAsyncDisposable
     });
   }
 
-  if (navPickEl) { navPickEl.addEventListener('click', function () { send({ t: 'key', k: 'picker' }); }); }
+  if (navPickEl) { navPickEl.addEventListener('click', function () { send({ t: 'picker' }); }); }
   if (navPrevEl) { navPrevEl.addEventListener('click', function () { send({ t: 'key', k: 'prevchapter' }); }); }
   if (navNextEl) { navNextEl.addEventListener('click', function () { send({ t: 'key', k: 'nextchapter' }); }); }
+
+  // 章节选择弹层：清单与当前项由宿主推来（window.__picker），页面自己画。
+  // 读者点一条就把原始章节索引送回宿主，由宿主决定怎么换话。
+  var pickerEl = document.getElementById('picker');
+  var pickListEl = document.getElementById('pickList');
+  var pickSumEl = document.getElementById('pickSum');
+  var pickSearchEl = document.getElementById('pickSearch');
+  var pickerData = null;
+  var pickerMode = 0; // 0 = 方块，1 = 列表；与原生弹层的视图切换对应
+
+  var pickTipEl = document.getElementById('pickTip');
+
+  // 方块格的提示：格子自己带 overflow 裁剪，tooltip 只能另起一只 fixed 浮层，按悬停位置现算坐标。
+  function pickerTip(node, text) {
+    if (!pickTipEl || !text) { return; }
+    node.addEventListener('mouseenter', function () {
+      pickTipEl.textContent = text;
+      pickTipEl.classList.add('on');
+      var r = node.getBoundingClientRect();
+      var w = pickTipEl.offsetWidth;
+      var h = pickTipEl.offsetHeight;
+      var x = r.left + r.width / 2 - w / 2;
+      x = Math.max(4, Math.min(innerWidth - w - 4, x));
+      var y = r.top - h - 6;
+      if (y < 4) { y = r.bottom + 6; }
+      pickTipEl.style.left = Math.round(x) + 'px';
+      pickTipEl.style.top = Math.round(y) + 'px';
+    });
+    node.addEventListener('mouseleave', function () { pickTipEl.classList.remove('on'); });
+  }
+
+  function pickerRow(it) {
+    var row = document.createElement('div');
+    row.className = 'it2' + (it.c ? ' cur' : '');
+    row.setAttribute('data-i', String(it.i));
+    var no = document.createElement('span');
+    no.className = 'no';
+    no.textContent = it.n;
+    var tx = document.createElement('span');
+    tx.className = 'tx';
+    tx.textContent = it.t;
+    row.appendChild(no);
+    row.appendChild(tx);
+    if (it.c) {
+      var now = document.createElement('span');
+      now.className = 'now';
+      now.textContent = '当前';
+      row.appendChild(now);
+    }
+    row.addEventListener('click', function () {
+      var index = Number(row.getAttribute('data-i'));
+      pickerClose();
+      send({ t: 'chapter', i: index });
+    });
+    return row;
+  }
+
+  // 方块视图：和原生 chaptersquare 一样只显示短号，已读的弱化一点。
+  function pickerSquare(it) {
+    var sq = document.createElement('div');
+    sq.className = 'sq' + (it.c ? ' cur' : '') + (it.r ? ' read' : '');
+    sq.setAttribute('data-i', String(it.i));
+    sq.textContent = it.s || it.n;
+    pickerTip(sq, it.h || it.t);
+    sq.addEventListener('click', function () {
+      var index = Number(sq.getAttribute('data-i'));
+      pickerClose();
+      send({ t: 'chapter', i: index });
+    });
+    return sq;
+  }
+
+  function pickerRender() {
+    if (!pickListEl) { return null; }
+    var q = pickSearchEl ? pickSearchEl.value.trim().toLowerCase() : '';
+    pickListEl.textContent = '';
+    if (pickTipEl) { pickTipEl.classList.remove('on'); }
+    pickListEl.className = pickerMode === 1 ? 'ls' : 'ls grid';
+    var items = pickerData && pickerData.list ? pickerData.list : [];
+    var shown = 0;
+    var current = null;
+    for (var k = 0; k < items.length; k++) {
+      var it = items[k];
+      var label = String(it.n) + ' ' + String(it.t);
+      if (q && label.toLowerCase().indexOf(q) < 0) { continue; }
+      var row = pickerMode === 1 ? pickerRow(it) : pickerSquare(it);
+      pickListEl.appendChild(row);
+      if (it.c) { current = row; }
+      shown++;
+    }
+    if (!shown) {
+      var empty = document.createElement('div');
+      empty.className = 'empty';
+      empty.textContent = '没有匹配的章节';
+      pickListEl.appendChild(empty);
+    }
+    if (pickSumEl) { pickSumEl.textContent = pickerData && pickerData.s ? pickerData.s : ''; }
+    return current;
+  }
+
+  // 弹层底边贴着右下角按钮组的顶边：按钮组的高度随页码位数和按钮内容变化，硬编码间距对不准。
+  function pickerPlace() {
+    if (!pickerEl) { return; }
+    var sheet = pickerEl.querySelector('.sheet');
+    var nav = document.getElementById('nav');
+    if (!sheet) { return; }
+    var gap = 10;
+    var navTop = nav ? nav.getBoundingClientRect().top : innerHeight - 232;
+    var bottom = Math.max(24, innerHeight - navTop + gap);
+    sheet.style.bottom = Math.round(bottom) + 'px';
+    sheet.style.maxHeight = Math.max(200, Math.min(600, innerHeight * 0.7, innerHeight - bottom - 12)) + 'px';
+  }
+
+  function pickerClose() {
+    if (!pickerEl) { return; }
+    pickerEl.classList.remove('on');
+    if (pickTipEl) { pickTipEl.classList.remove('on'); }
+  }
+
+  window.__picker = function (data) {
+    if (!pickerEl) { return; }
+    pickerData = data || null;
+    pickerMode = data && data.g === 0 ? 1 : 0;
+    pickerEl.classList.toggle('grid', pickerMode === 0);
+    pickerEl.classList.toggle('list', pickerMode === 1);
+    if (pickSearchEl) { pickSearchEl.value = ''; }
+    var current = pickerRender();
+    pickerPlace();
+    pickerEl.classList.add('on');
+    if (current) { current.scrollIntoView({ block: 'center' }); }
+    if (pickSearchEl) { setTimeout(function () { pickSearchEl.focus(); }, 30); }
+  };
+
+  window.__pickerClose = pickerClose;
+
+  if (pickerEl) {
+    var pickVeil = pickerEl.querySelector('.veil');
+    if (pickVeil) { pickVeil.addEventListener('click', pickerClose); }
+    var pickCloseEl = document.getElementById('pickClose');
+    if (pickCloseEl) { pickCloseEl.addEventListener('click', pickerClose); }
+    var pickModeEl = document.getElementById('pickMode');
+    if (pickModeEl) {
+      pickModeEl.addEventListener('click', function () {
+        pickerMode = pickerMode === 1 ? 0 : 1;
+        pickerEl.classList.toggle('grid', pickerMode === 0);
+        pickerEl.classList.toggle('list', pickerMode === 1);
+        var cur = pickerRender();
+        if (cur) { cur.scrollIntoView({ block: 'center' }); }
+        send({ t: 'pickmode', g: pickerMode === 0 ? 1 : 0 });
+      });
+    }
+    if (pickSearchEl) { pickSearchEl.addEventListener('input', pickerRender); }
+    window.addEventListener('resize', function () {
+      if (pickerEl.classList.contains('on')) { pickerPlace(); }
+    });
+  }
 
   window.__append = function (items) {
     if (!items || !items.length) { return; }
@@ -1656,9 +1903,18 @@ public sealed class WebtoonWebHost : IAsyncDisposable
 
   // 键盘焦点在网页里时，按键由浏览器处理：这里把阅读器自己的快捷键送回宿主。
   document.addEventListener('keydown', function (e) {
+    // 章节弹层开着时它是模态的：只认 Esc，别的键不往下传，免得误触发换话或翻页。
+    if (pickerEl && pickerEl.classList.contains('on')) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        pickerClose();
+      }
+      return;
+    }
     if (e.ctrlKey || e.altKey || e.metaKey) { return; }
     var keys = { 'Escape': 'escape', '[': 'prevchapter', ']': 'nextchapter', 'c': 'chrome', 'l': 'picker', 't': 'translate' };
     var name = keys[e.key];
+    if (name === 'picker') { send({ t: 'picker' }); return; }
     if (name) { send({ t: 'key', k: name }); }
   });
 

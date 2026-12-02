@@ -473,6 +473,12 @@ public partial class ReaderViewModel : ViewModelBase
     /// </summary>
     public event Func<Task>? ChapterPickerOpening;
 
+    /// <summary>
+    /// 网页模式下章节浮层改由页面自己画：宿主画的原生浮层会被 WebView2 整块盖住。
+    /// 视图层收到请求后把章节清单推给网页，弹层、搜索、点击都在页面里完成。
+    /// </summary>
+    public event Action? WebPickerRequested;
+
     private bool _chapterPickerOpening;
 
     partial void OnIsChapterPickerOpenChanged(bool value)
@@ -532,6 +538,13 @@ public partial class ReaderViewModel : ViewModelBase
     [RelayCommand]
     private async Task ToggleChapterPicker()
     {
+        // 网页模式：原生浮层压在 WebView2 下面根本看不见，交给页面自己弹。
+        if (IsWebStrip)
+        {
+            WebPickerRequested?.Invoke();
+            return;
+        }
+
         if (IsChapterPickerOpen)
         {
             IsChapterPickerOpen = false;
