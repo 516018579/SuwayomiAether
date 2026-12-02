@@ -34,9 +34,9 @@
     <PackageReference Include="SS.PaddleOCR" Version="1.0.2" />
     <PackageReference Include="SS.PaddleOCR.Models.ChineseV6Small" Version="1.0.1" />
     <PackageReference Include="SS.PaddleOCR.Models.KoreanV5Mobile" Version="1.0.2" />
-    <PackageReference Include="TKCode.Arc" Version="1.3.1" />
-    <PackageReference Include="TKCode.Arc.Icons.Lucide" Version="1.3.1" />
-    <PackageReference Include="TKCode.Arc.Special" Version="1.3.1" />
+    <PackageReference Include="TKCode.Arc" Version="1.3.2" />
+    <PackageReference Include="TKCode.Arc.Icons.Lucide" Version="1.3.2" />
+    <PackageReference Include="TKCode.Arc.Special" Version="1.3.2" />
   </ItemGroup>
 
 </Project>
