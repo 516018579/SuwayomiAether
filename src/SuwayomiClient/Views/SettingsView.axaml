@@ -36,12 +36,7 @@
       </StackPanel>
     </Grid>
 
-    <!-- 用 Avalonia 原生 ScrollViewer（滚轮/触控板走系统那套换算），滚动条整根隐藏：
-         仍能滚动，只是不显示滑块。Arc 的 ScrollArea 会自己画一层 overlay 刻度，
-         不受 VerticalScrollBarVisibility 管，所以这里换回原生控件。 -->
-    <ScrollViewer Grid.Row="1"
-                  HorizontalScrollBarVisibility="Disabled"
-                  VerticalScrollBarVisibility="Hidden">
+    <arc:ScrollArea Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
       <StackPanel Margin="40,6,40,60" Spacing="20">
 
         <!-- ================================================= 服务器 -->
@@ -277,6 +272,6 @@
         </arc:GlassCard>
 
       </StackPanel>
-    </ScrollViewer>
+    </arc:ScrollArea>
   </Grid>
 </UserControl>
