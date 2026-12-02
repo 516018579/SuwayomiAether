@@ -4,6 +4,7 @@ using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -261,11 +262,13 @@ public partial class ReaderViewModel : ViewModelBase
         RefreshChapterList();
 
         // 截图遮罩增删都要让 HasShotOverlays 跟着变：提示胶囊与工具栏状态都绑在它上面。
+        // 同时把这一话的遮罩写回磁盘——退出阅读器再进来时它们要留在原地。
         ShotOverlays.CollectionChanged += (_, _) =>
         {
             OnPropertyChanged(nameof(HasShotOverlays));
             OnPropertyChanged(nameof(IsShotActive));
             OnPropertyChanged(nameof(IsShotOverlayVisible));
+            PersistShotOverlays();
         };
     }
 
@@ -585,7 +588,7 @@ public partial class ReaderViewModel : ViewModelBase
         _chapterIndex = index;
         _resumeChapterProgress = false;
         _pendingResumePage = -1;
-        CloseShot();
+        HideShotOverlays();
         Chapter = _chapters[index];
         SyncCurrentChapter();
         OnPropertyChanged(nameof(Chapter));
@@ -946,8 +949,8 @@ public partial class ReaderViewModel : ViewModelBase
         var currentPage = ActivePageIndex;
 
         // 截图遮罩的坐标是绑在渲染实现上的（原生是 DIP 加滚动偏移，网页是页面内归一化矩形），
-        // 换过去之后旧落点全部失效，直接收起比留一堆错位的气泡干净。
-        CloseShot();
+        // 换过去之后旧落点全部失效，先收起画面；磁盘记录留着，切回来会按新实现再摆一次。
+        HideShotOverlays();
 
         var web = !IsWebStrip;
         Reader.WebtoonRenderer = web ? "web" : "native";
@@ -2492,6 +2495,8 @@ public partial class ReaderViewModel : ViewModelBase
         _translateCts?.Cancel();
 
         TranslationStore.ClearChapter(Manga.Id, Chapter.Id);
+        // 「清除本章翻译」是整话清空：截图译文也算这一话的翻译，一起丢掉。
+        ClearShotTranslation();
 
         foreach (var page in Pages)
         {
@@ -2553,12 +2558,35 @@ public partial class ReaderViewModel : ViewModelBase
         OnPropertyChanged(nameof(IsShotSelectLayerVisible));
     }
 
-    /// <summary>整个退出截图翻译：收起全部遮罩，实时内容接管阅读区。</summary>
+    /// <summary>
+    /// 退出截图翻译（Esc 或菜单「关闭截图翻译」）：只把遮罩从画面上收起来，
+    /// 实时内容接管阅读区，磁盘记录原样留着——读者按 Esc 只是想继续看画面，
+    /// 再进阅读器时这些译文要还在原地。真的不想再要了用 ClearShotTranslationCommand。
+    /// </summary>
     [RelayCommand]
     public void CloseShot()
     {
+        HideShotOverlays();
+    }
+
+    /// <summary>
+    /// 只为换话/换渲染实现把画面上的遮罩收拾干净：磁盘里这一话的记录原样保留，
+    /// 下次打开同一话还会按当时的位置摆回来。
+    /// </summary>
+    private void HideShotOverlays()
+    {
         IsShotSelecting = false;
-        ClearShotTranslation();
+        // 退出/切话后再次进入同一话要能重新恢复，别被「本话已恢复过」挡住。
+        _shotRestoredChapterId = int.MinValue;
+        _suppressShotPersist = true;
+        try
+        {
+            ShotOverlays.Clear();
+        }
+        finally
+        {
+            _suppressShotPersist = false;
+        }
     }
 
     /// <summary>截图遮罩的自增编号：网页侧拿它当键，增删别人时不会错位。</summary>
@@ -2575,12 +2603,14 @@ public partial class ReaderViewModel : ViewModelBase
         double width,
         double height,
         int pageIndex = -1,
-        int id = 0)
+        int id = 0,
+        Rect? pageRect = null)
     {
         var overlay = new ShotOverlay(id > 0 ? id : ++_shotSeq, left, top, width, height)
         {
             ContentTop = contentTop,
-            PageIndex = pageIndex
+            PageIndex = pageIndex,
+            PageRect = pageRect
         };
         ShotOverlays.Add(overlay);
         return overlay;
@@ -2598,11 +2628,141 @@ public partial class ReaderViewModel : ViewModelBase
         }
     }
 
-    /// <summary>收起截图翻译的遮罩（缓存不动，再框同一块地方可以直接命中）。</summary>
+    /// <summary>收起截图翻译的遮罩，并丢掉这一话存下的记录（文本级缓存不动，再框同一块地方仍可命中）。</summary>
     [RelayCommand]
     public void ClearShotTranslation()
     {
-        ShotOverlays.Clear();
+        if (_suppressShotPersist)
+        {
+            ShotOverlays.Clear();
+            return;
+        }
+
+        if (Chapter is not null && !_shell.Settings.UseDemoLibrary)
+        {
+            ShotOverlayStore.ClearChapter(Manga.Id, Chapter.Id);
+        }
+
+        _suppressShotPersist = true;
+        try
+        {
+            ShotOverlays.Clear();
+        }
+        finally
+        {
+            _suppressShotPersist = false;
+        }
+    }
+
+    /// <summary>
+    /// 恢复遮罩期间不要回写磁盘：读出来的东西原样写回去只会多一次整文件重写。
+    /// 换话/换渲染实现时清空画面也不该把上一话的记录删掉，同样靠它挡住。
+    /// </summary>
+    private bool _suppressShotPersist;
+
+    /// <summary>这一话是否已经从磁盘恢复过（同一话重载时不重复叠加）。</summary>
+    private int _shotRestoredChapterId = int.MinValue;
+
+    /// <summary>把画面上现有的遮罩整表写回这一话的记录文件。</summary>
+    private void PersistShotOverlays()
+    {
+        if (_suppressShotPersist || Chapter is null || _shell.Settings.UseDemoLibrary)
+        {
+            return;
+        }
+
+        var records = new List<ShotOverlayRecord>(ShotOverlays.Count);
+        foreach (var overlay in ShotOverlays)
+        {
+            records.Add(new ShotOverlayRecord
+            {
+                Id = overlay.Id,
+                PageIndex = overlay.PageIndex,
+                Left = overlay.Left,
+                Top = overlay.Top,
+                Width = overlay.Width,
+                Height = overlay.Height,
+                ContentTop = overlay.ContentTop,
+                PageX = overlay.PageRect?.X,
+                PageY = overlay.PageRect?.Y,
+                PageW = overlay.PageRect?.Width,
+                PageH = overlay.PageRect?.Height,
+                OcrTag = overlay.OcrTag,
+                Translation = overlay.Translation
+            });
+        }
+
+        ShotOverlayStore.Save(Manga.Id, Chapter.Id, records);
+    }
+
+    /// <summary>
+    /// 把这一话上次留下的遮罩摆回画面。退出阅读器再进来、重启应用都会走到这里。
+    ///
+    /// 只恢复「框在哪、译了什么」：框选时裁下来的像素没有存，所以这些块之后
+    /// 若想换语种重译，走的是「把已有原文再翻一遍」，不会重新 OCR。
+    /// </summary>
+    /// <param name="scrollOffset">当前条漫滚动偏移，用来把内容坐标换算成屏幕落点。</param>
+    public void RestoreShotOverlays(double scrollOffset = 0)
+    {
+        if (Chapter is null || _shell.Settings.UseDemoLibrary)
+        {
+            return;
+        }
+
+        if (_shotRestoredChapterId == Chapter.Id)
+        {
+            return;
+        }
+
+        _shotRestoredChapterId = Chapter.Id;
+
+        var records = ShotOverlayStore.Load(Manga.Id, Chapter.Id);
+        if (records.Count == 0)
+        {
+            return;
+        }
+
+        _suppressShotPersist = true;
+        try
+        {
+            ShotOverlays.Clear();
+            foreach (var record in records)
+            {
+                var overlay = new ShotOverlay(
+                    record.Id,
+                    record.Left,
+                    record.ContentTop - scrollOffset,
+                    record.Width,
+                    record.Height)
+                {
+                    ContentTop = record.ContentTop,
+                    PageIndex = record.PageIndex,
+                    OcrTag = record.OcrTag,
+                    Translation = record.Translation
+                };
+
+                if (record.PageX is { } px && record.PageY is { } py && record.PageW is { } pw && record.PageH is { } ph)
+                {
+                    overlay.PageRect = new Rect(px, py, pw, ph);
+                }
+
+                // 恢复出来的块已经译好，不要再盖一层「正在识别文字…」。
+                overlay.IsBusy = false;
+                ShotOverlays.Add(overlay);
+                if (record.Id > _shotSeq)
+                {
+                    _shotSeq = record.Id;
+                }
+            }
+        }
+        finally
+        {
+            _suppressShotPersist = false;
+        }
+
+        OnPropertyChanged(nameof(HasShotOverlays));
+        OnPropertyChanged(nameof(IsShotActive));
+        OnPropertyChanged(nameof(IsShotOverlayVisible));
     }
 
     /// <summary>右键菜单「删除这个遮罩」：只丢掉这一块，画面上其它块继续留着。</summary>
@@ -2692,6 +2852,7 @@ public partial class ReaderViewModel : ViewModelBase
                     keptLines, from, translatedLines, tag, overlay.Translation?.PageIndex ?? (CurrentPage?.Index ?? 0), target);
                 TranslateStatus = $"已按「{sourceLanguage}」重新识别 · {keptLines.Count} 行文字";
                 TranslateHint = "点击气泡可查看原文";
+                PersistShotOverlays();
                 return;
             }
 
@@ -2748,6 +2909,7 @@ public partial class ReaderViewModel : ViewModelBase
 
             TranslateStatus = string.Empty;
             TranslateHint = "点击气泡可查看原文";
+            PersistShotOverlays();
         }
         catch (OperationCanceledException)
         {
@@ -2788,6 +2950,7 @@ public partial class ReaderViewModel : ViewModelBase
         int pageIndex = -1,
         double contentTop = double.NaN,
         int id = 0,
+        Rect? pageRect = null,
         CancellationToken ct = default)
     {
         // 未给内容坐标时就把屏幕位置当内容坐标（分页模式没有滚动，两者其实是一回事）。
@@ -2798,7 +2961,8 @@ public partial class ReaderViewModel : ViewModelBase
             width,
             height,
             pageIndex,
-            id);
+            id,
+            pageRect);
 
         // 留好这一块像素：右键「重新翻译 → 韩语/日语」时要换识别模型重跑，
         // 光把已经认错的原文再翻一遍没有意义。
@@ -2895,6 +3059,9 @@ public partial class ReaderViewModel : ViewModelBase
         {
             overlay.IsBusy = false;
             IsShotSelecting = false;
+            // Translation / OcrTag 是遮罩入集合后才写上去的，CollectionChanged 那时
+            // 已经过去了；这里补一次落盘，译文和判定用的 OCR 标记才会一起存下。
+            PersistShotOverlays();
         }
     }
 

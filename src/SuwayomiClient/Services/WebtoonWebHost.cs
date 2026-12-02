@@ -744,6 +744,7 @@ public sealed class WebtoonWebHost : IAsyncDisposable
   var SHOT = window.__shot || [];
   // 每块遮罩落在哪一页、页面内的归一化矩形：框选时算一次，之后只等宿主把译文推回来。
   var SHOTMAP = {};
+  var shotKey = 0;
   var shotMask = document.getElementById('shotmask');
   var shotBox = shotMask ? shotMask.querySelector('.box') : null;
   var shotFrom = null;
@@ -807,6 +808,24 @@ public sealed class WebtoonWebHost : IAsyncDisposable
     fitShotBubbles();
   };
 
+  // 换文档之后重新灌入上一话留下的框选位置。宿主从磁盘记录里恢复遮罩时
+  // 只有页面内归一化矩形，网页这边先认下这些编号，__shotSet 才不会把它们当孤儿丢掉。
+  window.__shotMap = function (arr) {
+    SHOTMAP = {};
+    var items = arr || [];
+    for (var n = 0; n < items.length; n++) {
+      var it = items[n];
+      SHOTMAP[it.id] = {
+        page: it.page,
+        x: it.x,
+        y: it.y,
+        w: it.w,
+        h: it.h
+      };
+      if (it.id > shotKey) { shotKey = it.id; }
+    }
+  };
+
   window.__shotDrop = function (id) {
     delete SHOTMAP[id];
     SHOT = SHOT.filter(function (s) { return s.id !== id; });
@@ -834,8 +853,6 @@ public sealed class WebtoonWebHost : IAsyncDisposable
     }
     return null;
   }
-
-  var shotKey = 0;
 
   // 框完立刻在这一块上放个「识别中」的占位，别让读者对着空页面等：
   // 宿主那边的 OCR 与翻译要几百毫秒到几秒，没有占位就看不出框选生效了。
@@ -1017,7 +1034,13 @@ public sealed class WebtoonWebHost : IAsyncDisposable
         };
         showShotPlaceholder(key);
       }
-      send({ t: 'shot', x: x, y: y, w: w, h: h, id: key, page: where ? where.page : -1 });
+      // nx/ny/nw/nh 是页面内归一化矩形：宿主存盘再恢复时要靠它把气泡摆回原处。
+      send({
+        t: 'shot', x: x, y: y, w: w, h: h, id: key,
+        page: where ? where.page : -1,
+        nx: where ? where.x : 0, ny: where ? where.y : 0,
+        nw: where ? where.w : 0, nh: where ? where.h : 0
+      });
 
       // 蒙版只是框选用的：框完立刻撤掉，译文气泡稍后由宿主推回来。
       shotEnd();

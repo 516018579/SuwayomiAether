@@ -641,6 +641,10 @@ public partial class ReaderView : UserControl
                 0,
                 Math.Max(0, pages.Count - 1));
             view.Source = new Uri($"{_webHost.BaseUrl}?d={Uri.EscapeDataString(_webDocStamp)}#p={index}");
+
+            // 新文档里网页自己的 SHOTMAP 是空的：框选位置随文档一起没了，
+            // 得由宿主按磁盘记录再灌一遍，__shotSet 才认得出这些编号。
+            _ = PushWebShotMapAsync(vm);
             return;
         }
 
@@ -2083,6 +2087,16 @@ public partial class ReaderView : UserControl
             ready.IsChromeVisible = true;
             ApplyChrome(forceShow: true);
             ArmIdleTimer(ready);
+
+            // 加载完成（重进阅读器 / 换话）后把这一话存下的截图译文摆回画面。
+            // 放这里而不是 DataContextChanged：换话时 DataContext 不变，只有加载完成
+            // 这个信号每次都会来；而且这时续读滚动已经就位，落点才算得准。
+            ready.RestoreShotOverlays(WebtoonScroll.Offset.Y);
+            if (ready.IsWebStrip)
+            {
+                SyncWebShotOverlays(ready);
+            }
+
             return;
         }
 
@@ -2725,6 +2739,11 @@ public partial class ReaderView : UserControl
 
         var id = root.TryGetProperty("id", out var jid) ? jid.GetInt32() : 0;
         var page = root.TryGetProperty("page", out var jpage) ? jpage.GetInt32() : -1;
+        var pageRect = new Rect(
+            root.TryGetProperty("nx", out var jnx) ? jnx.GetDouble() : 0,
+            root.TryGetProperty("ny", out var jny) ? jny.GetDouble() : 0,
+            root.TryGetProperty("nw", out var jnw) ? jnw.GetDouble() : 0,
+            root.TryGetProperty("nh", out var jnh) ? jnh.GetDouble() : 0);
 
         if (_shotPng is not { } png)
         {
@@ -2741,7 +2760,7 @@ public partial class ReaderView : UserControl
 
         // 网页那条路径的遮罩由网页自己按页面坐标画：这里只负责拿到译文，
         // 译好之后把结果推回网页（见 PushWebShotOverlaysAsync），位置仍是网页记下的那一块。
-        await vm.TranslateShotAsync(crop, rect.X, rect.Y, rect.Width, rect.Height, page, rect.Y, id)
+        await vm.TranslateShotAsync(crop, rect.X, rect.Y, rect.Width, rect.Height, page, rect.Y, id, pageRect)
             .ConfigureAwait(true);
         SyncWebShotOverlays(vm);
     }
@@ -2775,6 +2794,55 @@ public partial class ReaderView : UserControl
                 // 网页刚好在换文档：下一轮同步会补上。
             }
         }, DispatcherPriority.Background);
+    }
+
+    /// <summary>
+    /// 把这一话的截图遮罩「落在哪一页、页面内多大」告诉网页。网页换文档后自己的
+    /// SHOTMAP 是空的，<c>__shotSet</c> 会因为查不到编号把气泡整块丢掉，
+    /// 所以每次重建文档都要先补这一份。
+    /// </summary>
+    private async Task PushWebShotMapAsync(ReaderViewModel vm)
+    {
+        if (_webView is null || !vm.IsWebStrip || vm.ShotOverlays.Count == 0)
+        {
+            return;
+        }
+
+        var map = new List<object>();
+        foreach (var overlay in vm.ShotOverlays)
+        {
+            if (overlay.PageIndex < 0 || overlay.PageRect is not { } rect)
+            {
+                continue;
+            }
+
+            map.Add(new
+            {
+                id = overlay.Id,
+                page = overlay.PageIndex,
+                x = rect.X,
+                y = rect.Y,
+                w = rect.Width,
+                h = rect.Height
+            });
+        }
+
+        if (map.Count == 0)
+        {
+            return;
+        }
+
+        var json = System.Text.Json.JsonSerializer.Serialize(map, WebJsonOptions);
+        try
+        {
+            await _webView.InvokeScript($"window.__shotMap && window.__shotMap({json});").ConfigureAwait(true);
+        }
+        catch
+        {
+            // 文档还没加载完：__shotSet 会迟到，但下一次同步还会再灌一遍。
+        }
+
+        await PushWebShotOverlaysAsync(vm).ConfigureAwait(true);
     }
 
     private async Task PushWebShotOverlaysAsync(ReaderViewModel vm)

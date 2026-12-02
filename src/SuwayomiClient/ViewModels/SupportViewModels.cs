@@ -1181,6 +1181,7 @@ public partial class SettingsViewModel : ViewModelBase
     private void ClearTranslations()
     {
         Services.Ai.TranslationStore.ClearAll();
+        Services.Ai.ShotOverlayStore.ClearAll();
         StatusMessage = "已清除全部翻译缓存";
     }
 

@@ -31,6 +31,17 @@ public static class AppPaths
         }
     }
 
+    /// <summary>截图翻译的遮罩（每话一个文件），与整页翻译分开存。</summary>
+    public static string ShotOverlaysRoot
+    {
+        get
+        {
+            var dir = Path.Combine(DataRoot, "shots");
+            Ensure(dir);
+            return dir;
+        }
+    }
+
     public static string ImageCacheRoot
     {
         get
