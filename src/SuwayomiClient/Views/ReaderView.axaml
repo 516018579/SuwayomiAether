@@ -384,8 +384,8 @@
           </arc:Button>
           <arc:Button Classes="icon" Variant="Ghost" Size="Small" Width="34" Height="34" Padding="0"
                       HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
-                      Command="{Binding $parent[Window].DataContext.GoHomeCommand}" ToolTip.Tip="返回主页">
-            <lucide:LucideIcon Kind="Home" Size="15" />
+                      Command="{Binding $parent[Window].DataContext.GoHomeCommand}" ToolTip.Tip="返回漫画详情">
+            <lucide:LucideIcon Kind="BookOpen" Size="15" />
           </arc:Button>
           <StackPanel VerticalAlignment="Center" Spacing="1">
             <SelectableTextBlock Text="{Binding Manga.Title}" FontSize="13.5" FontWeight="SemiBold"

@@ -200,6 +200,13 @@ public partial class MainWindowViewModel : ViewModelBase
     /// </summary>
     private string _originKey = "library";
 
+    /// <summary>
+    /// 进入阅读器之前所在的页面：返回按钮要原路回到这里。从详情页点「开始阅读」进来时
+    /// 是一份 MangaDetailViewModel，从历史/书库的「继续阅读」进来时则是那份列表页。
+    /// 启动参数直接进阅读器时为空，返回时兜底回详情页。
+    /// </summary>
+    private ViewModelBase? _readerOrigin;
+
     private ViewModelBase PageFor(string key) => key switch
     {
         "browse" => Browse,
@@ -208,6 +215,16 @@ public partial class MainWindowViewModel : ViewModelBase
         "models" => Models,
         "settings" => SettingsPage,
         _ => Library
+    };
+
+    private static string KeyFor(ViewModelBase page) => page switch
+    {
+        BrowseViewModel => "browse",
+        HistoryViewModel => "history",
+        ExtensionsViewModel => "extensions",
+        ModelsViewModel => "models",
+        SettingsViewModel => "settings",
+        _ => "library"
     };
 
     [RelayCommand]
@@ -295,6 +312,8 @@ public partial class MainWindowViewModel : ViewModelBase
 
     public void OpenReader(Manga manga, System.Collections.Generic.IReadOnlyList<Chapter> chapters, int index)
     {
+        // 记下进阅读器之前在哪一页，返回按钮要原路返回。
+        _readerOrigin = Current;
         var reader = new ReaderViewModel(this, manga, chapters, index);
         Current = reader;
         _ = reader.LoadAsync();
@@ -401,21 +420,44 @@ public partial class MainWindowViewModel : ViewModelBase
         switch (Current)
         {
             case ReaderViewModel reader:
+            {
                 reader.PersistProgress();
                 if (reader.Chapter is { } continueChapter)
                 {
                     Library.RecordContinue(reader.Manga, continueChapter, reader.CurrentIndex);
                 }
-                // 从阅读器退出：先让详情页在全屏布局里淡入，等阅读器淡得差不多了
-                // 再收回侧栏与标题栏。这样被挤压的只有阅读器自己，不会两页一起变形。
-                OpenManga(reader.Manga, restoreChrome: false);
+
+                // 原路返回：回到点开这一话之前所在的页面。详情页点「开始阅读」进来的
+                // 回详情页；历史/书库「继续阅读」直接进阅读器的，回那份列表页。
+                var target = _readerOrigin;
+                if (target is null)
+                {
+                    // 启动参数直接进阅读器，没有来源页：兜底回详情页。
+                    OpenManga(reader.Manga, restoreChrome: false);
+                    target = Current ?? Library;
+                }
+                else if (target is not MangaDetailViewModel)
+                {
+                    // 列表页：侧栏高亮也跟着回到当初那一页。
+                    _originKey = KeyFor(target);
+                    UpdateActive(_originKey);
+                }
+
+                if (!ReferenceEquals(Current, target))
+                {
+                    Current = target;
+                }
+
+                _readerOrigin = null;
+                // 先让目标页在全屏布局里淡入，等阅读器淡得差不多了再收回侧栏与标题栏。
                 await Task.Delay(ChromeTransitionDelay).ConfigureAwait(true);
-                if (Current is MangaDetailViewModel)
+                if (ReferenceEquals(Current, target))
                 {
                     IsImmersive = false;
                 }
 
                 break;
+            }
             case MangaDetailViewModel:
                 IsImmersive = false;
                 // 回到详情页当初被打开的那个列表页。
@@ -432,8 +474,8 @@ public partial class MainWindowViewModel : ViewModelBase
     }
 
     /// <summary>
-    /// 阅读器工具栏的「主页」按钮：跳过详情页，直接回书库首页。
-    /// 返回键走 <see cref="GoBack"/> 会先落到漫画详情页，这里要的是「回首页」。
+    /// 阅读器工具栏的「主页」按钮：回当前漫画的详情页（书架详情），方便看信息、选章节。
+    /// 返回箭头走 <see cref="GoBack"/> 是原路返回到进阅读器之前那一页，两者分工不同。
     /// 顺序与 GoBack 一致：先换页让旧页面淡出，再收起侧栏与标题栏，
     /// 否则正在淡出的阅读器会被侧栏宽度一路挤压，看起来像画面在变形。
     /// </summary>
@@ -447,8 +489,23 @@ public partial class MainWindowViewModel : ViewModelBase
             {
                 Library.RecordContinue(reader.Manga, chapter, reader.CurrentIndex);
             }
+
+            _readerOrigin = null;
+            // 新建详情页而不是复用进阅读器前的那份：读了几话之后进度变了，
+            // 重新加载才能把最新进度和章节列表显示出来。
+            OpenManga(reader.Manga, restoreChrome: false);
+            // 「书架详情」按书架的来源处理：从详情页再按返回时回书架。
+            _originKey = "library";
+            UpdateActive("library");
+            await Task.Delay(ChromeTransitionDelay).ConfigureAwait(true);
+            if (Current is MangaDetailViewModel)
+            {
+                IsImmersive = false;
+            }
+            return;
         }
 
+        // 理论上主页按钮只在阅读器里出现；兜底回书库首页。
         _originKey = "library";
         UpdateActive("library");
         Current = Library;
