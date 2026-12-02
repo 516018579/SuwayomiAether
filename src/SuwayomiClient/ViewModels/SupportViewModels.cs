@@ -969,6 +969,13 @@ public partial class SettingsViewModel : ViewModelBase
     [ObservableProperty]
     private double _auroraIntensity = 1.0;
 
+    /// <summary>
+    /// 低内存渲染：改用软件渲染，省下约 120MB 的 GPU 合成离屏表面。平台选项在启动时定死，
+    /// 所以保存后要重启应用才生效（界面上的说明文字也是这个意思）。
+    /// </summary>
+    [ObservableProperty]
+    private bool _lowMemoryRendering;
+
     [ObservableProperty]
     private string _statusMessage = string.Empty;
 
@@ -1072,6 +1079,7 @@ public partial class SettingsViewModel : ViewModelBase
         AcrylicWindow = s.Appearance.AcrylicWindow;
         Animations = s.Appearance.Animations;
         AuroraIntensity = s.Appearance.AuroraIntensity;
+        LowMemoryRendering = s.Appearance.LowMemoryRendering;
 
         StatusMessage = string.Empty;
     }
@@ -1124,6 +1132,7 @@ public partial class SettingsViewModel : ViewModelBase
         s.Appearance.AcrylicWindow = AcrylicWindow;
         s.Appearance.Animations = Animations;
         s.Appearance.AuroraIntensity = AuroraIntensity;
+        s.Appearance.LowMemoryRendering = LowMemoryRendering;
 
         return s;
     }
@@ -1131,18 +1140,27 @@ public partial class SettingsViewModel : ViewModelBase
     [RelayCommand]
     private async Task SaveAsync()
     {
+        // 渲染后端只在 Avalonia 初始化前能选，改了这一项必须重启，提示里要说清楚。
+        var restartHint = LowMemoryRendering == Program.LowMemoryRenderingActive
+            ? null
+            : "低内存渲染需重启应用后生效";
+
         _shell.ApplySettings(Build());
-        StatusMessage = "设置已保存，正在按新配置重新加载…";
+        StatusMessage = restartHint ?? "设置已保存，正在按新配置重新加载…";
 
         try
         {
             await _shell.Library.LoadAsync(force: true).ConfigureAwait(true);
             await _shell.ProbeServerAsync().ConfigureAwait(true);
-            StatusMessage = "设置已保存 · " + _shell.ServerStatus;
+            StatusMessage = restartHint is null
+                ? "设置已保存 · " + _shell.ServerStatus
+                : "设置已保存 · " + restartHint;
         }
         catch (Exception ex)
         {
-            StatusMessage = $"设置已保存，但重新加载失败：{ex.Message}";
+            StatusMessage = restartHint is null
+                ? $"设置已保存，但重新加载失败：{ex.Message}"
+                : $"设置已保存，但重新加载失败：{ex.Message}（{restartHint}）";
         }
     }
 

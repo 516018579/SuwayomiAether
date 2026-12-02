@@ -10,6 +10,9 @@ internal static class Program
     // 会在 Main 之前跑完，那时锁已经拿到，后面任何类型初始化都不会抢在前头。
     private static readonly bool GuardAcquired = SingleInstance.TryAcquire();
 
+    /// <summary>本次进程实际用的渲染后端，供设置页判断「低内存渲染」是否要重启才生效。</summary>
+    public static bool LowMemoryRenderingActive { get; private set; }
+
     [STAThread]
     public static void Main(string[] args)
     {
@@ -33,7 +36,12 @@ internal static class Program
     }
 
     public static AppBuilder BuildAvaloniaApp()
-        => AppBuilder.Configure<App>()
+    {
+        // 渲染后端等平台选项只能在 Avalonia 初始化之前设定，所以「低内存渲染」必须在这里读设置：
+        // 设置页改完要重启应用才生效。读一次、主题和渲染共用，避免两套设置对象。
+        var settings = SettingsStore.Load();
+
+        var builder = AppBuilder.Configure<App>()
             .UsePlatformDetect()
             .WithInterFont()
             // 注册 TKCode.Arc：设计令牌、主题与全部控件；外观按设置里保存的选择绘制第一帧。
@@ -42,8 +50,21 @@ internal static class Program
                 // Special 包提供 MorphLoader / SkeletonMorph 等加载与动效组件（主包没有加载图标）。
                 .UseArcSpecial()
                 .WithTheme(t => t
-                    .Appearance(AppTheme.ToArcAppearance(SettingsStore.Load().Appearance.Theme))
-                    .Accent(ArcAccentPreset.Violet)))
-            .LogToTrace();
+                    .Appearance(AppTheme.ToArcAppearance(settings.Appearance.Theme))
+                    .Accent(ArcAccentPreset.Violet)));
+
+        if (settings.Appearance.LowMemoryRendering)
+        {
+            LowMemoryRenderingActive = true;
+
+            // 软件渲染跳过 Metal 合成：1440x900 首页实测约 350MB → 230MB。
+            builder = builder.With(new AvaloniaNativePlatformOptions
+            {
+                RenderingMode = [AvaloniaNativeRenderingMode.Software],
+            });
+        }
+
+        return builder.LogToTrace();
+    }
 
 }

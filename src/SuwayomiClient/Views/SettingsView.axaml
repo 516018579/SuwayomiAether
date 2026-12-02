@@ -210,6 +210,14 @@
 
             <arc:Switch Content="窗口亚克力模糊" IsChecked="{Binding AcrylicWindow, Mode=TwoWay}"
                         HorizontalAlignment="Left" />
+
+            <StackPanel Spacing="4" HorizontalAlignment="Left">
+              <arc:Switch Content="低内存渲染（软件渲染）" IsChecked="{Binding LowMemoryRendering, Mode=TwoWay}"
+                          HorizontalAlignment="Left" />
+              <TextBlock Classes="micro" Width="520" TextWrapping="Wrap"
+                         Foreground="{arc:ArcDesignTokenResource TextMuted}"
+                         Text="首页静置约 350MB → 230MB，深滚动约 390MB → 260MB（省下的是 GPU 合成管线的离屏表面）；代价是滚动和动画改走 CPU，复杂页面会略涩。保存后需重启应用才生效。" />
+            </StackPanel>
           </StackPanel>
             </StackPanel>
           </StackPanel>

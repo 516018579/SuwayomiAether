@@ -344,7 +344,21 @@ public sealed class AppearanceSettings
     public string Accent { get; set; } = "Violet";
     public bool Animations { get; set; } = true;
     public bool AcrylicWindow { get; set; } = true;
-    public double AuroraIntensity { get; set; } = 0.55;
+    /// <summary>
+    /// 极光背景强度（0 = 关闭）。默认关闭：即使换成轻量的椭圆实现，只要画了这层背景，
+    /// 窗口就会走 GPU 合成路径并占住上百 MB 的窗口级离屏表面（实测首页 physical footprint
+    /// 从约 380MB 起跳到 460MB 的大头就在这里）。需要氛围感时再在设置里打开。
+    /// </summary>
+    public double AuroraIntensity { get; set; } = 0;
+
+    /// <summary>
+    /// 低内存渲染（软件后端）。实测 1440x900 首页：默认 Metal/Skia 渲染静置约 350MB、深滚动约 390MB，
+    /// 换成软件渲染静置约 230MB、深滚动约 260MB——省下的是 GPU 合成管线的窗口级离屏表面，
+    /// 和画了什么内容几乎无关（空书架时同样偏大）。
+    /// 平台选项只能在 Avalonia 初始化之前设置，所以这个开关要重启应用才生效；代价是滚动、动画
+    /// 改走 CPU，复杂页面会略涩。默认关闭，只在内存吃紧的机器上开。
+    /// </summary>
+    public bool LowMemoryRendering { get; set; }
 
     public AppearanceSettings Clone() => (AppearanceSettings)MemberwiseClone();
 }
