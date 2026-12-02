@@ -93,6 +93,24 @@ public partial class ReaderPage : ViewModelBase, ITrackCell
         OnPropertyChanged(nameof(IsCached));
     }
 
+    /// <summary>
+    /// 放掉像素但保留「磁盘缓存里已经有」的标记。
+    /// 网页渲染时宿主不画这一页，留着十几 MB 的位图没有意义；
+    /// 真需要再显示时 <see cref="EnsureImageAsync"/> 会从磁盘缓存瞬时解码回来。
+    /// </summary>
+    public void Release()
+    {
+        if (Image is null)
+        {
+            return;
+        }
+
+        Image = null;
+        _cached = true;
+        IsLoadingImage = false;
+        LoadFailed = false;
+    }
+
     /// <summary>加载页面位图，并复用图像缓存中已有的内容。</summary>
     public async Task EnsureImageAsync()
     {
@@ -1706,11 +1724,11 @@ public partial class ReaderViewModel : ViewModelBase
             return;
         }
 
-        await EnsureStripImagesAsync(from, to).ConfigureAwait(true);
+        await PrefetchStripBytesAsync(from, to).ConfigureAwait(true);
 
-        // 网页模式用不到宿主这边的位图：只留一段窗口，其余释放，免得越读越占内存
-        //（磁盘缓存已经写好了，网页再要这几页会直接命中 /p/）。
-        ReleaseStripImagesOutside(Math.Max(index - 1, 0), to);
+        // 网页模式一根宿主位图都用不上：刚才解码过的也一并放掉，
+        // 真正留给网页的是磁盘缓存——/p/ 直接读文件，不再解一次码。
+        ReleaseAllStripImages();
     }
 
     /// <summary>为一个索引窗口加载位图；窗口之外一律保持占位。</summary>
@@ -1753,6 +1771,31 @@ public partial class ReaderViewModel : ViewModelBase
         finally
         {
             _imageLoadGate.Release();
+        }
+    }
+
+    /// <summary>
+    /// 把窗口内页面的原始字节灌进磁盘缓存。网页渲染只需要这个：
+    /// 解码出的位图（每页十几 MB）宿主根本不画，纯属白占内存。
+    /// </summary>
+    private async Task PrefetchStripBytesAsync(int from, int to)
+    {
+        var tasks = new List<Task>(to - from + 1);
+        for (var i = from; i <= to; i++)
+        {
+            var page = Strip[i];
+            tasks.Add(LoadWithGateAsync(async () => await ImageCache.ReadCachedBytesAsync(page.Source).ConfigureAwait(true)));
+        }
+
+        await Task.WhenAll(tasks).ConfigureAwait(true);
+    }
+
+    /// <summary>条带里的位图全部释放（网页渲染模式用）。</summary>
+    public void ReleaseAllStripImages()
+    {
+        for (var i = 0; i < Strip.Count; i++)
+        {
+            Strip[i].Release();
         }
     }
 
@@ -1996,14 +2039,19 @@ public partial class ReaderViewModel : ViewModelBase
             ahead = Pages.Count;
         }
 
-        for (var offset = 1; offset <= ahead; offset++)
+        // 网页模式下这些页由 WebView 自己取 /p/，宿主这边读进来的位图一张都画不出来，
+        // 磁盘缓存已经由 RequestWebAhead 预热过了，所以跳过。
+        if (!IsWebStrip)
         {
-            if (index + offset >= Pages.Count)
+            for (var offset = 1; offset <= ahead; offset++)
             {
-                break;
-            }
+                if (index + offset >= Pages.Count)
+                {
+                    break;
+                }
 
-            _ = LoadWithGateAsync(Pages[index + offset].EnsureImageAsync);
+                _ = LoadWithGateAsync(Pages[index + offset].EnsureImageAsync);
+            }
         }
 
         TranslateHint = page.HasTranslation

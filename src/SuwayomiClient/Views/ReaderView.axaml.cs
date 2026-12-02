@@ -3640,6 +3640,15 @@ public partial class ReaderView : UserControl
         _pendingStripFrom = loadFrom;
         _pendingStripTo = loadTo;
 
+        // 网页渲染模式：像素由 WebView 自己从 /p/ 取，宿主条带根本不显示，
+        // 在这里解码只会凭空常驻十几页位图（每页十几 MB）。
+        // 它需要的只是磁盘缓存，那条路走 RequestWebAhead → PrefetchStripBytesAsync。
+        if (vm.IsWebStrip)
+        {
+            vm.ReleaseAllStripImages();
+            return;
+        }
+
         // 同一时刻只跑一次解码：每次通知都新起一次，会在 UI 线程上堆积几十个
         // 互相重叠的 Bitmap 解码，这正是平滑滚动进行时条带卡顿的原因。
 
