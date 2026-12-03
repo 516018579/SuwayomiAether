@@ -298,6 +298,10 @@
     <Setter Property="Height" Value="44" />
     <Setter Property="Padding" Value="0" />
     <Setter Property="CornerRadius" Value="22" />
+    <!-- 阴影画在模板里的 Border 上，而 Button 的默认样式把 ClipToBounds 打开着：
+         一旦为 True，Border 的 BoxShadow 会被裁到按钮自己的 44×44 框内，
+         只剩一圈卡在圆边上的暗色，看着就是「阴影显示不全」。这里显式关掉。 -->
+    <Setter Property="ClipToBounds" Value="False" />
     <Setter Property="Background" Value="#1CFFFFFF" />
     <Setter Property="BorderBrush" Value="#2EFFFFFF" />
     <Setter Property="BorderThickness" Value="1" />
@@ -318,7 +322,7 @@
                 Background="{TemplateBinding Background}"
                 BorderBrush="{TemplateBinding BorderBrush}"
                 BorderThickness="{TemplateBinding BorderThickness}"
-                BoxShadow="0 10 24 -8 #80000000">
+                BoxShadow="0 6 18 0 #4D000000">
           <ContentPresenter Content="{TemplateBinding Content}"
                             HorizontalAlignment="Center"
                             VerticalAlignment="Center"
