@@ -550,11 +550,11 @@
       <arc:FloatingButtonGroup Label="章节导航" Orientation="Vertical" Variant="Floating"
                                Size="Small" IsIconOnly="True" HorizontalAlignment="Right">
         <!-- 收藏：跟详情页同一个开关，已在书架时心形转红，一眼看得出在不在书架里。 -->
-        <arc:FloatingButtonGroupItem Label="{Binding FavoriteLabel}" Shortcut="F"
-                                     Icon="{StaticResource FavHeart}" IsChecked="{Binding IsFavorite, Mode=OneWay}"
-                                     Classes.fav="{Binding IsFavorite}"
-                                     Command="{Binding ToggleFavoriteCommand}"
-                                     IsVisible="{Binding CanFavorite}" />
+        <arc:FloatingButtonGroupItem Label="{CompiledBinding FavoriteLabel}" Shortcut="F"
+                                     Icon="{StaticResource FavHeart}" IsChecked="{CompiledBinding IsFavorite, Mode=OneWay}"
+                                     Classes.fav="{CompiledBinding IsFavorite}"
+                                     Command="{CompiledBinding ToggleFavoriteCommand}"
+                                     IsVisible="{CompiledBinding CanFavorite}" />
         <arc:FloatingButtonGroupSeparator />
         <arc:FloatingButtonGroupItem Label="选择章节" Shortcut="L"
                                      Icon="{x:Static arc:ArcIcons.List}"
