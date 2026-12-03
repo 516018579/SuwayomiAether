@@ -404,7 +404,7 @@
                   <DataTemplate x:DataType="models:Manga">
               <!-- 卡片沿用 Arc 化之前的外观：圆角封面 + 阴影 + 悬停上浮，
                    外壳是原生 Button，样式来自 Styles.axaml 的 Button.card。 -->
-              <Panel Width="164" Margin="0,0,20,26" VerticalAlignment="Top"
+              <Panel Classes="cardroot" Width="164" Margin="0,0,20,26" VerticalAlignment="Top"
                      AttachedToVisualTree="OnCardAttached"
                      Classes.removing="{CompiledBinding IsRemovalPending}">
                 <Button Classes="card" Width="164" VerticalAlignment="Top"

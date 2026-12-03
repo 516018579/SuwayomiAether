@@ -72,21 +72,9 @@ public partial class MainWindow : Window
     private bool _syncingSwitcher;
 
     /// <summary>
-    /// 窗口边界动画的当前帧状态。窗体的 Width/Height/Position 不是可插值的 Avalonia 属性，
-    /// 所以用 60fps 的 DispatcherTimer 每帧算一次缓动后的矩形，而不是挂 Transition。
+    /// 最大化前记下的正常矩形。「最大化」现在直接交给系统 WindowState，
+    /// 系统切回 Normal 时会自己恢复几何，这里只需要在保存设置时把正常尺寸写回去。
     /// </summary>
-    private DispatcherTimer? _boundsTimer;
-    private readonly Stopwatch _boundsClock = new();
-    private double _boundsFromW, _boundsFromH, _boundsToW, _boundsToH;
-    private PixelPoint _boundsFromPos, _boundsToPos;
-    private TimeSpan _boundsDuration = TimeSpan.FromMilliseconds(220);
-    private Action? _boundsCompleted;
-
-    /// <summary>
-    /// 我们自己动画出来的最大化：此时系统 WindowState 仍是 Normal，几何尺寸已经铺满工作区。
-    /// 关闭时要保存「最大化 + 还原前的正常矩形」，用户点还原才能拿回原尺寸。
-    /// </summary>
-    private bool _maximizedByUs;
     private (double Width, double Height, PixelPoint Position)? _normalBounds;
 
     public MainWindow()
@@ -207,11 +195,7 @@ public partial class MainWindow : Window
         {
             if (DataContext is MainWindowViewModel restored && restored.Settings.Window is { Maximized: true })
             {
-                ExpandToMaximized();
-            }
-            else
-            {
-                RevealFromSmallerSize();
+                WindowState = WindowState.Maximized;
             }
 
             return;
@@ -240,7 +224,6 @@ public partial class MainWindow : Window
                 area.Y + (int)((area.Height - Height * factor) / 2));
         }
 
-        RevealFromSmallerSize();
     }
 
     /// <summary>
@@ -373,11 +356,12 @@ public partial class MainWindow : Window
         }
 
         var placement = vm.Settings.Window ??= new WindowPlacementSettings();
-        placement.Maximized = _maximizedByUs || WindowState == WindowState.Maximized;
+        var maximized = WindowState == WindowState.Maximized;
+        placement.Maximized = maximized;
 
-        if (_maximizedByUs && _normalBounds is { } normal)
+        if (maximized && _normalBounds is { } normal)
         {
-            // 最大化是我们自己画出来的：当前几何是工作区大小，不能当成「正常尺寸」存，
+            // 最大化时窗口报告的是工作区边界，不能当成「正常尺寸」存，
             // 否则下次启动就再也回不到用户原来的窗口了。
             placement.X = normal.Position.X;
             placement.Y = normal.Position.Y;
@@ -416,9 +400,9 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// 在最大化与正常之间切换，两端都用同一段缓动动画。
-    /// 最大化尺寸取工作区并留 1 像素余量：贴满工作区时 AppKit 会把窗口认成 zoomed、
-    /// 把 WindowState 同步成 Maximized，之后再改几何就会被系统接管、动画失效。
+    /// 在最大化与正常之间切换。几何交给系统（WindowState）一次切完：
+    /// 逐帧改窗口尺寸在 Windows 上每帧要几十到几百毫秒，怎么调都卡；尺寸落定之后
+    /// 由书架自己把卡片重新排布的过渡播完（见 LibraryView 的 FLIP 动画）。
     /// 公开出来，让阅读器工具栏切换走同一条路径。
     /// </summary>
     public void ToggleMaximize()
@@ -428,43 +412,16 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (_maximizedByUs)
-        {
-            var normal = _normalBounds ?? (Width, Height, Position);
-            _maximizedByUs = false;
-            if (WindowState != WindowState.Normal)
-            {
-                WindowState = WindowState.Normal;
-            }
-
-            AnimateWindowBounds(normal.Width, normal.Height, normal.Position);
-            return;
-        }
-
         if (WindowState == WindowState.Maximized)
         {
             WindowState = WindowState.Normal;
             return;
         }
 
-        var screen = Screens.ScreenFromWindow(this) ?? Screens.Primary;
-        if (screen is null)
-        {
-            WindowState = WindowState.Maximized;
-            return;
-        }
-
-        var factor = screen.Scaling > 0 ? screen.Scaling : 1.0;
-        var area = screen.WorkingArea;
-        if (area.Width <= 0 || area.Height <= 0)
-        {
-            WindowState = WindowState.Maximized;
-            return;
-        }
-
+        // 系统会把「还原」交给它自己记的矩形，但我们的设置文件里也要留一份正常尺寸，
+        // 否则重启后从最大化状态恢复就只剩工作区大小可用了。
         _normalBounds = (Width, Height, Position);
-        _maximizedByUs = true;
-        AnimateWindowBounds(area.Width / factor - 1.0, area.Height / factor - 1.0, area.Position);
+        WindowState = WindowState.Maximized;
     }
 
     /// <summary>
@@ -501,112 +458,6 @@ public partial class MainWindow : Window
                 // 存不下来最多是下次启动回到默认外观，不该影响本次切换。
             }
         }
-    }
-
-    /// <summary>
-    /// 上次退出时是最大化：把恢复出的正常矩形当作起点，沿同一条缓动曲线长到工作区。
-    /// </summary>
-    private void ExpandToMaximized()
-    {
-        var screen = Screens.ScreenFromWindow(this) ?? Screens.Primary;
-        if (screen is null)
-        {
-            WindowState = WindowState.Maximized;
-            return;
-        }
-
-        var factor = screen.Scaling > 0 ? screen.Scaling : 1.0;
-        var area = screen.WorkingArea;
-        _normalBounds = (Width, Height, Position);
-        _maximizedByUs = true;
-        AnimateWindowBounds(area.Width / factor - 1.0, area.Height / factor - 1.0, area.Position);
-    }
-
-    /// <summary>
-    /// 启动时从略小的尺寸展开到最终尺寸：先按 92% 居中收缩，再用同一条缓动曲线长回目标矩形。
-    /// 只在 Normal 状态做；最大化状态交给系统，免得和窗口管理器抢几何。
-    /// </summary>
-    private void RevealFromSmallerSize()
-    {
-        if (WindowState != WindowState.Normal)
-        {
-            return;
-        }
-
-        var finalWidth = Width;
-        var finalHeight = Height;
-        if (double.IsNaN(finalWidth) || double.IsNaN(finalHeight) || finalWidth <= 0 || finalHeight <= 0)
-        {
-            return;
-        }
-
-        var screen = Screens.ScreenFromWindow(this) ?? Screens.Primary;
-        var factor = screen is { Scaling: > 0 } s ? s.Scaling : 1.0;
-        var finalPosition = Position;
-
-        const double startScale = 0.92;
-        var fromWidth = Math.Max(MinWidth, finalWidth * startScale);
-        var fromHeight = Math.Max(MinHeight, finalHeight * startScale);
-        var dx = (finalWidth - fromWidth) * factor / 2.0;
-        var dy = (finalHeight - fromHeight) * factor / 2.0;
-
-        Width = fromWidth;
-        Height = fromHeight;
-        Position = new PixelPoint(finalPosition.X + (int)Math.Round(dx), finalPosition.Y + (int)Math.Round(dy));
-
-        AnimateWindowBounds(finalWidth, finalHeight, finalPosition, TimeSpan.FromMilliseconds(260));
-    }
-
-    /// <summary>
-    /// 把窗口边界从当前值缓动到目标矩形。位置用物理像素（Position 的单位），
-    /// 尺寸用 DIP（Width/Height 的单位），两者从不同的坐标系出发，不能混用。
-    /// </summary>
-    private void AnimateWindowBounds(
-        double toWidth,
-        double toHeight,
-        PixelPoint toPosition,
-        TimeSpan? duration = null,
-        Action? completed = null)
-    {
-        _boundsTimer?.Stop();
-        _boundsFromW = Width;
-        _boundsFromH = Height;
-        _boundsFromPos = Position;
-        _boundsToW = Math.Max(MinWidth, toWidth);
-        _boundsToH = Math.Max(MinHeight, toHeight);
-        _boundsToPos = toPosition;
-        _boundsDuration = duration ?? TimeSpan.FromMilliseconds(220);
-        _boundsCompleted = completed;
-
-        _boundsClock.Restart();
-        _boundsTimer ??= new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
-        _boundsTimer.Tick -= OnBoundsTick;
-        _boundsTimer.Tick += OnBoundsTick;
-        _boundsTimer.Start();
-    }
-
-    private void OnBoundsTick(object? sender, EventArgs e)
-    {
-        var progress = Math.Clamp(_boundsClock.Elapsed.TotalMilliseconds / _boundsDuration.TotalMilliseconds, 0d, 1d);
-
-        // 三次缓出：起步快、收尾慢，和页面进场用的是同一种手感。
-        var eased = 1d - Math.Pow(1d - progress, 3d);
-
-        Width = _boundsFromW + (_boundsToW - _boundsFromW) * eased;
-        Height = _boundsFromH + (_boundsToH - _boundsFromH) * eased;
-        Position = new PixelPoint(
-            (int)Math.Round(_boundsFromPos.X + (_boundsToPos.X - _boundsFromPos.X) * eased),
-            (int)Math.Round(_boundsFromPos.Y + (_boundsToPos.Y - _boundsFromPos.Y) * eased));
-
-        if (progress < 1d)
-        {
-            return;
-        }
-
-        _boundsTimer!.Stop();
-        var completed = _boundsCompleted;
-        _boundsCompleted = null;
-        completed?.Invoke();
     }
 
     private void OnClosing(object? sender, WindowClosingEventArgs e)

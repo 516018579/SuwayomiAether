@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.ComponentModel;
 using System.Threading.Tasks;
@@ -294,7 +295,253 @@ public partial class LibraryView : UserControl
             return;
         }
 
-        vm.Columns = Math.Max(2, (int)(e.NewSize.Width / 184));
+        var columns = Math.Max(2, (int)(e.NewSize.Width / 184));
+        if (columns == vm.Columns)
+        {
+            return;
+        }
+
+        // 旧位置不能靠「上一帧量到的坐标」：列数一变，行会被整批重建，重建前后的坐标分属两套
+        // 排版，还随滚动偏移漂移。这里只记下旧列数，旧位置由「卡片序号 + 旧列数」算出来，
+        // 既不受滚动影响，也不会被重建途中的中间排版污染。
+        var from = vm.Columns;
+        _reflowFromColumns = from;
+        vm.Columns = columns;
+        ScheduleReflow(0);
+    }
+
+    /// <summary>卡片重排过渡的时长（毫秒）。</summary>
+    private const double ReflowMilliseconds = 280;
+
+    private DispatcherTimer? _reflowTimer;
+
+    private DispatcherTimer? _reflowRetry;
+
+    /// <summary>挂在 CardsGrid.LayoutUpdated 上的一次性回调。</summary>
+    private EventHandler? _reflowLayoutHook;
+
+    /// <summary>每张卡片的水平步进：卡片 164 + 间距 20。</summary>
+    private const double CardPitch = 184;
+
+    /// <summary>列数变化前的列数；null 表示这次尺寸变化不需要重排过渡。</summary>
+    private int? _reflowFromColumns;
+
+    /// <summary>
+    /// 立刻挂到下一次布局收尾：SizeChanged 是先 Arrange 后发，此时若隔一帧再动，屏幕上会先闪一帧
+    /// 「已经排好」的画面，再跳回去重播。LayoutUpdated 在布局结束时、画面提交前触发，赶得上这一帧。
+    /// 计时器只做兜底（布局没有再次发生的时候）。
+    /// </summary>
+    private void ScheduleReflow(int attempt)
+    {
+        _reflowRetry?.Stop();
+        _reflowRetry = null;
+
+        if (_reflowLayoutHook is { } previous)
+        {
+            CardsGrid.LayoutUpdated -= previous;
+            _reflowLayoutHook = null;
+        }
+
+        EventHandler? hook = null;
+        hook = (_, _) =>
+        {
+            CardsGrid.LayoutUpdated -= hook!;
+            _reflowLayoutHook = null;
+            _reflowRetry?.Stop();
+            _reflowRetry = null;
+            RunReflow(attempt);
+        };
+        _reflowLayoutHook = hook;
+        CardsGrid.LayoutUpdated += hook;
+
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
+        _reflowRetry = timer;
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            if (ReferenceEquals(_reflowRetry, timer))
+            {
+                _reflowRetry = null;
+            }
+
+            if (_reflowLayoutHook is { } pending)
+            {
+                CardsGrid.LayoutUpdated -= pending;
+                _reflowLayoutHook = null;
+            }
+
+            RunReflow(attempt);
+        };
+        timer.Start();
+    }
+
+    /// <summary>布局落定后按「序号 × 列数」算出每张卡片的旧位置，从这里滑到新位置。</summary>
+    private void RunReflow(int attempt)
+    {
+        if (DataContext is not LibraryViewModel vm || _reflowFromColumns is not { } from)
+        {
+            return;
+        }
+
+        var cards = new Dictionary<Manga, Control>();
+        foreach (var visual in CardsGrid.GetVisualDescendants())
+        {
+            if (visual is Control { DataContext: Manga manga } card && card.Classes.Contains("cardroot"))
+            {
+                cards[manga] = card;
+            }
+        }
+
+        if (cards.Count == 0)
+        {
+            if (attempt < 6)
+            {
+                ScheduleReflow(attempt + 1);
+            }
+            else
+            {
+                _reflowFromColumns = null;
+            }
+
+            return;
+        }
+
+        var indexOf = new Dictionary<Manga, int>();
+        var slotIndex = 0;
+        foreach (var row in vm.Rows)
+        {
+            foreach (var manga in row.Cards)
+            {
+                indexOf[manga] = slotIndex++;
+            }
+        }
+
+        var pitch = MeasureRowPitch(cards);
+        var columns = vm.Columns;
+        var moves = new List<(Control Card, double Dx, double Dy)>();
+        foreach (var (manga, card) in cards)
+        {
+            if (!indexOf.TryGetValue(manga, out var slot))
+            {
+                continue;
+            }
+
+            var dx = (slot % from - slot % columns) * CardPitch;
+            var dy = (slot / from - slot / columns) * pitch;
+            if (Math.Abs(dx) < 1 && Math.Abs(dy) < 1)
+            {
+                continue;
+            }
+
+            // 跨太多行的卡片飞过去只会看着乱，直接让它落到新位置。
+            if (Math.Abs(dy) > pitch * 3 || Math.Abs(dx) > CardPitch * 8)
+            {
+                continue;
+            }
+
+            moves.Add((card, dx, dy));
+        }
+
+        _reflowFromColumns = null;
+        if (moves.Count == 0)
+        {
+            return;
+        }
+
+        AnimateReflow(moves);
+    }
+
+    /// <summary>行距：同列相邻两行的 Y 差；量不出来就按卡片高度加 26 的外边距兜底。</summary>
+    private double MeasureRowPitch(Dictionary<Manga, Control> cards)
+    {
+        var ys = new List<double>();
+        foreach (var card in cards.Values)
+        {
+            if (card.TranslatePoint(new Point(0, 0), CardsGrid) is { } position)
+            {
+                ys.Add(Math.Round(position.Y));
+            }
+        }
+
+        ys.Sort();
+        var gaps = new List<double>();
+        for (var i = 1; i < ys.Count; i++)
+        {
+            var gap = ys[i] - ys[i - 1];
+            if (gap > 40)
+            {
+                gaps.Add(gap);
+            }
+        }
+
+        if (gaps.Count > 0)
+        {
+            gaps.Sort();
+            return gaps[gaps.Count / 2];
+        }
+
+        var fallback = cards.Values.FirstOrDefault();
+        return fallback is null ? 322 : Math.Max(160, fallback.Bounds.Height + 26);
+    }
+
+    /// <summary>
+    /// FLIP：先让卡片停在旧位置，再一起缓动滑到新位置。窗口尺寸变化本身交给系统一次完成，
+    /// 用户看到的是「窗口落定后卡片各自归位」，比逐帧改窗口几何便宜得多。
+    /// </summary>
+    private void AnimateReflow(List<(Control Card, double Dx, double Dy)> moves)
+    {
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
+
+        _reflowTimer?.Stop();
+        _reflowTimer = timer;
+
+        timer.Tick += (_, _) =>
+        {
+            var progress = Math.Clamp(stopwatch.Elapsed.TotalMilliseconds / ReflowMilliseconds, 0d, 1d);
+
+            // 三次方缓出，和封面换位用的是同一条曲线。
+            var remain = Math.Pow(1d - progress, 3d);
+
+            foreach (var move in moves)
+            {
+                if (move.Card.IsVisible)
+                {
+                    move.Card.RenderTransform = OffsetToTransform(move.Dx * remain, move.Dy * remain);
+                }
+            }
+
+            if (progress < 1d)
+            {
+                return;
+            }
+
+            timer.Stop();
+
+            if (ReferenceEquals(_reflowTimer, timer))
+            {
+                _reflowTimer = null;
+            }
+
+            foreach (var move in moves)
+            {
+                // 卡片的外壳是普通 Panel，样式里没有给它垫变换，所以收尾直接清本地值即可。
+                move.Card.ClearValue(RenderTransformProperty);
+            }
+        };
+
+        // 起跑前先摆到旧位置：不等第一帧就把位移写进去，才不会看到卡片先跳到新位置再滑回来。
+        foreach (var move in moves)
+        {
+            move.Card.RenderTransform = OffsetToTransform(move.Dx, move.Dy);
+        }
+
+        timer.Start();
+    }
+
+    private static TransformOperations OffsetToTransform(double dx, double dy)
+    {
+        return TransformOperations.Parse(FormattableString.Invariant($"translate({dx:0.##}px,{dy:0.##}px)"));
     }
 
     /// <summary>
