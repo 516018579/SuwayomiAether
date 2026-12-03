@@ -16,6 +16,7 @@
     <ServerGarbageCollection>true</ServerGarbageCollection>
     <EnableCompressionInSingleFile>false</EnableCompressionInSingleFile>
     <NoWarn>$(NoWarn);CS0618;AVLN3001</NoWarn>
+		<!--<PublishAot>true</PublishAot>-->
   </PropertyGroup>
 
   <ItemGroup>
