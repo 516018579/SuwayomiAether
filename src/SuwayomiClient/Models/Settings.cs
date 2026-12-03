@@ -352,7 +352,7 @@ public sealed class AppearanceSettings
     public double AuroraIntensity { get; set; } = 0;
 
     /// <summary>
-    /// 低内存渲染（软件后端）。实测 1440x900 首页：默认 Metal/Skia 渲染静置约 350MB、深滚动约 390MB，
+    /// 低内存渲染（软件后端）。实测 1440x900 首页：默认 GPU(Skia) 渲染静置约 350MB、深滚动约 390MB，
     /// 换成软件渲染静置约 230MB、深滚动约 260MB——省下的是 GPU 合成管线的窗口级离屏表面，
     /// 和画了什么内容几乎无关（空书架时同样偏大）。
     /// 平台选项只能在 Avalonia 初始化之前设置，所以这个开关要重启应用才生效；代价是滚动、动画

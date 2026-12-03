@@ -57,11 +57,23 @@ internal static class Program
         {
             LowMemoryRenderingActive = true;
 
-            // 软件渲染跳过 Metal 合成：1440x900 首页实测约 350MB → 230MB。
-            builder = builder.With(new AvaloniaNativePlatformOptions
+            // 渲染后端选项必须交给当前平台自己的平台类：Windows 走 Avalonia.Win32，
+            // 用 Win32PlatformOptions；AvaloniaNativePlatformOptions 属于 macOS 的
+            // Avalonia.Native，在 Windows 上会被完全忽略（这正是之前开关没效果的原因）。
+            if (OperatingSystem.IsWindows())
             {
-                RenderingMode = [AvaloniaNativeRenderingMode.Software],
-            });
+                builder = builder.With(new Win32PlatformOptions
+                {
+                    RenderingMode = [Win32RenderingMode.Software],
+                });
+            }
+            else if (OperatingSystem.IsMacOS())
+            {
+                builder = builder.With(new AvaloniaNativePlatformOptions
+                {
+                    RenderingMode = [AvaloniaNativeRenderingMode.Software],
+                });
+            }
         }
 
         return builder.LogToTrace();
