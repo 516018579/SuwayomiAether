@@ -70,6 +70,10 @@ public sealed class WebtoonWebHost : IAsyncDisposable
 
     /// <summary>当前要在网页底部显示的状态提示；空串表示不显示。</summary>
     private volatile string _statusText = string.Empty;
+
+    // 收藏状态由宿主推来：网页只负责画那一颗心，点下去只把动作发回宿主。
+    private bool _favoriteOn;
+    private bool _favoriteVisible = true;
     private volatile bool _statusSpinner;
 
     /// <summary>右键菜单「重新翻译 → 用其他模型重译」的候选：只存 Id 与显示名，动作回宿主再解析配置。</summary>
@@ -136,6 +140,13 @@ public sealed class WebtoonWebHost : IAsyncDisposable
     {
         _statusText = string.IsNullOrWhiteSpace(text) ? string.Empty : text.Trim();
         _statusSpinner = spinner;
+    }
+
+    /// <summary>记下作品是否已在书架、以及这个按钮要不要显示（演示书库没有服务端可写）。</summary>
+    public void SetFavorite(bool on, bool visible)
+    {
+        _favoriteOn = on;
+        _favoriteVisible = visible;
     }
 
     /// <summary>
@@ -524,6 +535,9 @@ public sealed class WebtoonWebHost : IAsyncDisposable
         builder.Append("background:rgba(18,20,26,0.92);color:#fff;font-size:11px;font-weight:500;line-height:1.3;");
         builder.Append("opacity:0;pointer-events:none;transition:opacity .12s ease;}\n");
         builder.Append("#nav .it[data-tip]:hover::after{opacity:1;}\n");
+        // 收藏按钮的选中态：和原生 FloatingButtonGroup 的 IsChecked 一样只用主题色说话。
+        builder.Append("#nav .fav.on{color:#ff5c8a;}\n");
+        builder.Append("#nav .fav.on svg{fill:#ff5c8a;stroke:#ff5c8a;}\n");
         // 图标跟原生 FloatingButtonGroup 一致：ArcIcons 就是 Lucide 24×24、1.75 stroke 的描边图。
         builder.Append("#nav svg{width:16px;height:16px;display:block;fill:none;stroke:currentColor;");
         builder.Append("stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;}\n");
@@ -614,7 +628,11 @@ public sealed class WebtoonWebHost : IAsyncDisposable
         builder.Append("<div id=\"nav\">");
         builder.Append("<div class=\"grp\"><span class=\"it\" id=\"navCur\">1</span>");
         builder.Append("<span class=\"sp\"></span><span class=\"it tot\" id=\"navTot\">1</span></div>");
-        builder.Append("<div class=\"grp\"><button class=\"it btn\" id=\"navPick\" type=\"button\" data-tip=\"选择章节（L）\">");
+        // 收藏和原生模式一样放在章节组的第一项，位置与样式保持一致。
+        builder.Append("<div class=\"grp\"><button class=\"it btn fav\" id=\"navFav\" type=\"button\" data-tip=\"收藏（F）\">");
+        builder.Append("<svg viewBox=\"0 0 24 24\"><path d=\"M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z\"/></svg></button>");
+        builder.Append("<span class=\"sp\"></span>");
+        builder.Append("<button class=\"it btn\" id=\"navPick\" type=\"button\" data-tip=\"选择章节（L）\">");
         builder.Append("<svg viewBox=\"0 0 24 24\"><path d=\"M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01\"/></svg></button>");
         builder.Append("<span class=\"sp\"></span>");
         builder.Append("<button class=\"it btn\" id=\"navPrev\" type=\"button\" data-tip=\"上一话（[）\">");
@@ -741,6 +759,10 @@ public sealed class WebtoonWebHost : IAsyncDisposable
         }
 
         builder.Append("]};</script>\n");
+
+        // 收藏按钮的种子状态：脚本取走后先画一次，之后宿主用 window.__fav(...) 更新。
+        builder.Append("<script>window.__favSeed={on:").Append(_favoriteOn ? "true" : "false")
+            .Append(",can:").Append(_favoriteVisible ? "true" : "false").Append("};</script>\n");
 
         // 气泡表同样先交给脚本：网页要重建节点（滚出去再滚回来）时从这里取。
         var table = _translations;
@@ -1778,6 +1800,16 @@ public sealed class WebtoonWebHost : IAsyncDisposable
     });
   }
 
+  var navFavEl = document.getElementById('navFav');
+  window.__fav = function (on, can) {
+    if (!navFavEl) { return; }
+    navFavEl.classList.toggle('on', !!on);
+    navFavEl.setAttribute('aria-pressed', on ? 'true' : 'false');
+    navFavEl.setAttribute('data-tip', on ? '取消收藏（F）' : '收藏（F）');
+    if (typeof can === 'boolean') { navFavEl.style.display = can ? '' : 'none'; }
+  };
+  if (navFavEl) { navFavEl.addEventListener('click', function () { send({ t: 'key', k: 'fav' }); }); }
+  if (window.__favSeed) { window.__fav(window.__favSeed.on, window.__favSeed.can); }
   if (navPickEl) { navPickEl.addEventListener('click', function () { send({ t: 'picker' }); }); }
   if (navPrevEl) { navPrevEl.addEventListener('click', function () { send({ t: 'key', k: 'prevchapter' }); }); }
   if (navNextEl) { navNextEl.addEventListener('click', function () { send({ t: 'key', k: 'nextchapter' }); }); }

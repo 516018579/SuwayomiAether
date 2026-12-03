@@ -36,6 +36,56 @@ public partial class ReaderView : UserControl
     private DateTime _lastUserInput = DateTime.MinValue;
     private double _lastOffset;
 
+    /// <summary>
+    /// Arc 的 <c>ArcGlyph</c> 只会描边，图标没法直接填色；已收藏时在按钮里叠一层同色的填充 Path，
+    /// 线框加内部填充就是实心心形，而且颜色跟着按钮的 Foreground 走（未收藏仍是线框）。
+    /// </summary>
+    private void InjectFavoriteFill()
+    {
+        foreach (var item in this.GetVisualDescendants().OfType<TKCode.Arc.FloatingButtonGroupItem>())
+        {
+            if (!item.Classes.Contains("fav") || item.Classes.Contains("fav-filled"))
+            {
+                continue;
+            }
+
+            var grid = item.GetVisualDescendants().OfType<Grid>().FirstOrDefault();
+            var glyph = item.GetVisualDescendants().OfType<TKCode.Arc.ArcGlyph>().FirstOrDefault();
+            if (grid is null || glyph is null || glyph.Data is null)
+            {
+                continue;
+            }
+
+            item.Classes.Add("fav-filled");
+            var fill = new Avalonia.Controls.Shapes.Path
+            {
+                Data = glyph.Data,
+                Width = glyph.Size,
+                Height = glyph.Size,
+                Stretch = Stretch.Uniform,
+                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+                IsHitTestVisible = false,
+            };
+            void Sync()
+            {
+                fill.Fill = item.Foreground;
+                fill.IsVisible = item.IsChecked == true;
+            }
+
+            Sync();
+            item.PropertyChanged += (_, e) =>
+            {
+                if (e.Property == Avalonia.Controls.Primitives.TemplatedControl.ForegroundProperty ||
+                    e.Property == TKCode.Arc.FloatingButtonGroupItem.IsCheckedProperty)
+                {
+                    Sync();
+                }
+            };
+            grid.Children.Add(fill);
+        }
+    }
+
     /// <summary>UpdateStripWindow 上次执行的索引/预加载刷新记录，用于限流。</summary>
     // 换话时条带被整体替换，滚动偏移量要等下一轮布局才归零；这段时间挂起窗口计算。
     private bool _stripResetPending;
@@ -258,6 +308,8 @@ public partial class ReaderView : UserControl
             CaptionHints.Suppress(this);
             ApplyChrome(forceShow: true);
             ToastNotifier.WebSink = OnWebToastSink;
+            // 模板要等一次布局才实例化完，晚一点再给收藏按钮补实心心形。
+            Dispatcher.UIThread.Post(async () => { await Task.Delay(600); InjectFavoriteFill(); }, DispatcherPriority.Background);
             Dispatcher.UIThread.Post(() => Focus(), DispatcherPriority.Loaded);
             if (Vm is { } entered)
             {
@@ -653,6 +705,7 @@ public partial class ReaderView : UserControl
             // 已经翻译过的页在重新打开网页时要立刻带着译文，不能等下一次翻译。
             _webHost.SetTranslationOptions(vm.ShowOverlay, vm.ShowOriginal, vm.Ai.BubbleOpacity, vm.Ai.FontScale);
             _webHost.SetStatus(vm is { ShowNotice: true } ? vm.NoticeText : string.Empty, vm.IsTranslating);
+            _webHost.SetFavorite(vm.IsFavorite, vm.CanFavorite);
             for (var i = 0; i < vm.Strip.Count; i++)
             {
                 _webHost.SetPageTranslation(i, BuildWebBlocks(vm.Strip[i].Translation));
@@ -1218,6 +1271,9 @@ public partial class ReaderView : UserControl
                         break;
                     case "translate":
                         vm.TranslateChapterCommand.Execute(null);
+                        break;
+                    case "fav":
+                        vm.ToggleFavoriteCommand.Execute(null);
                         break;
                 }
             }
@@ -2274,6 +2330,15 @@ public partial class ReaderView : UserControl
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        // 收藏状态变了：网页按钮跟原生那颗心共用一个开关，网页模式下要把颜色和提示同步过去。
+        if (e.PropertyName == nameof(ReaderViewModel.IsFavorite) && _vm is { } favVm && _webView is { } favWeb)
+        {
+            var on = favVm.IsFavorite ? "true" : "false";
+            var can = favVm.CanFavorite ? "true" : "false";
+            _ = favWeb.InvokeScript($"window.__fav && window.__fav({on}, {can});");
+            return;
+        }
+
         // 进入阅读器（或切换章节）时总是从顶栏可见的状态开始，
         // 空闲计时器只有在加载遮罩消失之后才开始计时。
         if (e.PropertyName == nameof(ReaderViewModel.IsJumping) && _vm is { IsJumping: false } ready)

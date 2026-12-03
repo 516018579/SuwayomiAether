@@ -10,7 +10,16 @@
              x:CompileBindings="False"
              Focusable="True">
 
+  <UserControl.Resources>
+    <!-- Lucide heart（24×24 描边路径）：Arc 图标库没有心形，收藏按钮直接用这份几何。 -->
+    <StreamGeometry x:Key="FavHeart">M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z</StreamGeometry>
+  </UserControl.Resources>
+
   <UserControl.Styles>
+    <!-- 已收藏：心形转成实心粉红（与详情页按钮同色） -->
+    <Style Selector="arc|FloatingButtonGroupItem.fav">
+      <Setter Property="Foreground" Value="#FF5C8A" />
+    </Style>
     <!-- 阅读器自定义按钮：外观改由 Arc Button 承载，这里只覆盖尺寸、圆角与配色。 -->
     <!-- AI 翻译按钮：强调色底由全局 arc|Button:primary 样式统一给出，这里只放开紧凑尺寸 -->
     <Style Selector="arc|Button.aibtn">
@@ -540,6 +549,13 @@
       <!-- 动作条：竖排在页面右下角，仿画布工具栏 -->
       <arc:FloatingButtonGroup Label="章节导航" Orientation="Vertical" Variant="Floating"
                                Size="Small" IsIconOnly="True" HorizontalAlignment="Right">
+        <!-- 收藏：跟详情页同一个开关，已在书架时心形转红，一眼看得出在不在书架里。 -->
+        <arc:FloatingButtonGroupItem Label="{Binding FavoriteLabel}" Shortcut="F"
+                                     Icon="{StaticResource FavHeart}" IsChecked="{Binding IsFavorite, Mode=OneWay}"
+                                     Classes.fav="{Binding IsFavorite}"
+                                     Command="{Binding ToggleFavoriteCommand}"
+                                     IsVisible="{Binding CanFavorite}" />
+        <arc:FloatingButtonGroupSeparator />
         <arc:FloatingButtonGroupItem Label="选择章节" Shortcut="L"
                                      Icon="{x:Static arc:ArcIcons.List}"
                                      Command="{CompiledBinding ToggleChapterPickerCommand}" />

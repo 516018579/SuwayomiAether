@@ -13,6 +13,7 @@ using Suwayomi.Client.Models;
 using Suwayomi.Client.Services;
 using Suwayomi.Client.Services.Ai;
 using Suwayomi.Client.Services.Ocr;
+using TKCode.Arc;
 
 namespace Suwayomi.Client.ViewModels;
 
@@ -265,6 +266,7 @@ public partial class ReaderViewModel : ViewModelBase
     {
         _shell = shell;
         Manga = manga;
+        _isFavorite = manga.InLibrary;
         _chapters = chapters.ToList();
         _chapterIndex = Math.Clamp(chapterIndex, 0, Math.Max(0, _chapters.Count - 1));
         Chapter = _chapters.Count > 0 ? _chapters[_chapterIndex] : null;
@@ -310,7 +312,41 @@ public partial class ReaderViewModel : ViewModelBase
     /// </summary>
     public bool SuppressAutoProgress { get; set; }
 
-    public Manga Manga { get; }
+    public Manga Manga { get; }
+
+    /// <summary>这一话所属作品是否在书架里。切换后同时回写 Manga.InLibrary，详情页和书架列表才跟得上。</summary>
+    [ObservableProperty]
+    private bool _isFavorite;
+
+    /// <summary>演示书库没有服务端可写，收藏按钮直接藏起来。</summary>
+    public bool CanFavorite => !_shell.Settings.UseDemoLibrary;
+
+    public string FavoriteLabel => IsFavorite ? "取消收藏" : "收藏";
+
+    [RelayCommand]
+    private async Task ToggleFavoriteAsync()
+    {
+        if (!CanFavorite)
+        {
+            return;
+        }
+
+        var next = !IsFavorite;
+        try
+        {
+            _shell.Api.Configure(_shell.Settings.ServerUrl, _shell.Settings.Username, _shell.Settings.Password);
+            await _shell.Api.SetMangaInLibraryAsync(Manga.Id, next).ConfigureAwait(true);
+            IsFavorite = next;
+            Manga.InLibrary = next;
+            ToastNotifier.Show(next ? "已加入书架" : "已移出书架");
+        }
+        catch (Exception ex)
+        {
+            ToastNotifier.Show($"收藏失败：{ex.Message}", ToastKind.Error);
+        }
+    }
+
+    partial void OnIsFavoriteChanged(bool value) => OnPropertyChanged(nameof(FavoriteLabel));
 
     public Chapter? Chapter { get; private set; }
 
