@@ -102,6 +102,10 @@ public partial class ReaderView : UserControl
     private int _windowLayoutRetries;
     private DispatcherTimer? _windowLayoutTimer;
 
+    /// <summary>网页自绘轨道正盯着的格子：换话时整条换掉，订阅要跟着搬。</summary>
+    private readonly List<ITrackCell> _webTrackObserved = [];
+    private bool _webTrackPushPending;
+
     /// <summary>上一次报告给页面的可见范围，用来判断哪些页刚进入/刚离开视口。</summary>
     private int _stripVisibleFirst = -1;
     private int _stripVisibleLast = -1;
@@ -337,6 +341,7 @@ public partial class ReaderView : UserControl
             _noticeTimer.Stop();
             _stripSyncTimer.Stop();
             ToastNotifier.WebSink = null;
+            ReleaseWebTrackCells();
             _ = StopWebStripAsync();
             var leaving = Vm;
             if (leaving is not null)
@@ -1619,6 +1624,9 @@ public partial class ReaderView : UserControl
         var dark = ActualThemeVariant != Avalonia.Styling.ThemeVariant.Light;
         host.SetTrack(dark, vm.TrackIndex, cells.Count, cached, vm.CanGoPrevChapter, vm.CanGoNextChapter);
 
+        // 格子会在预加载完成时逐个变成「已加载」，订阅它们才能让轨道实时重画。
+        ObserveWebTrackCells(cells);
+
         if (_webView is null)
         {
             return;
@@ -1643,6 +1651,73 @@ public partial class ReaderView : UserControl
 
         builder.Append("]});");
         _ = _webView.InvokeScript(builder.ToString());
+    }
+
+    /// <summary>
+    /// 网页的进度条由页面自己画，只有宿主推送才会重画。预加载把某一页的字节取回来时
+    /// 页码并不变，光靠 TrackIndex 推送，「已加载」的格子要等到下次翻页才亮起来。
+    /// 这里盯住每一格的 IsCached，攒一次再整条推给网页。
+    /// </summary>
+    private void ObserveWebTrackCells(IReadOnlyList<ITrackCell> cells)
+    {
+        if (_webTrackObserved.Count == cells.Count)
+        {
+            var same = true;
+            for (var i = 0; i < cells.Count; i++)
+            {
+                if (ReferenceEquals(_webTrackObserved[i], cells[i]))
+                {
+                    continue;
+                }
+
+                same = false;
+                break;
+            }
+
+            if (same)
+            {
+                return;
+            }
+        }
+
+        ReleaseWebTrackCells();
+        foreach (var cell in cells)
+        {
+            cell.PropertyChanged += OnWebTrackCellChanged;
+            _webTrackObserved.Add(cell);
+        }
+    }
+
+    private void ReleaseWebTrackCells()
+    {
+        foreach (var cell in _webTrackObserved)
+        {
+            cell.PropertyChanged -= OnWebTrackCellChanged;
+        }
+
+        _webTrackObserved.Clear();
+    }
+
+    private void OnWebTrackCellChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(ITrackCell.IsCached) || _webTrackPushPending)
+        {
+            return;
+        }
+
+        // 一话几十页会连着触发几十次（有的还来自解码线程），合并成一次推送；
+        // Dispatcher.Post 本身线程安全，所以不用关心事件从哪条线程来。
+        _webTrackPushPending = true;
+        Dispatcher.UIThread.Post(
+            () =>
+            {
+                _webTrackPushPending = false;
+                if (_vm is { IsWebStrip: true })
+                {
+                    PushWebTrack();
+                }
+            },
+            DispatcherPriority.Background);
     }
 
     /// <summary>

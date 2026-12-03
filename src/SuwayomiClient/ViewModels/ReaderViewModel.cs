@@ -1820,7 +1820,15 @@ public partial class ReaderViewModel : ViewModelBase
         for (var i = from; i <= to; i++)
         {
             var page = Strip[i];
-            tasks.Add(LoadWithGateAsync(async () => await ImageCache.ReadCachedBytesAsync(page.Source).ConfigureAwait(true)));
+            tasks.Add(LoadWithGateAsync(async () =>
+            {
+                await ImageCache.ReadCachedBytesAsync(page.Source).ConfigureAwait(true);
+
+                // 字节落到本地缓存就算这一页预加载完成：底部轨道要立刻点亮它。
+                // 网页真正的取图发生在浏览器发 /p/ 的时候，如果只等那一步，
+                // 轨道显示的「已加载」会比实际预加载慢半拍以上，读者看着就是进度条不动。
+                page.MarkLoaded();
+            }));
         }
 
         await Task.WhenAll(tasks).ConfigureAwait(true);
