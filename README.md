@@ -1,4 +1,4 @@
-﻿# Suwayomi Aether
+# Suwayomi Aether
 
 一个基于 **Avalonia 12.1 + .NET 11** 的 Suwayomi 桌面客户端：磨砂玻璃界面、极光背景、克制的动效，以及把日文漫画气泡**自动框选并翻译成中文**的 AI 视觉翻译引擎。
 
@@ -46,6 +46,19 @@ dotnet run --project src\SuwayomiClient\SuwayomiClient.csproj
 ```
 
 首次启动默认进入**演示模式**：内置 12 部示例漫画，直接可读、可翻译。
+
+发布：
+
+```powershell
+# 框架依赖发布：体积小，目标机需安装 .NET 11 桌面运行时
+dotnet publish src\SuwayomiClient\SuwayomiClient.csproj -c Release -r win-x64 --self-contained false
+
+# NativeAOT 发布：单文件原生 exe（约 115 MB），目标机不需要 .NET 运行时；需要 MSVC 生成工具
+dotnet publish src\SuwayomiClient\SuwayomiClient.csproj -p:PublishProfile=FolderProfile
+```
+
+AOT 版本对反射敏感：XAML 一律使用编译绑定（`{CompiledBinding}` / 带类型转换的 `$parent[UserControl].((vm:XxxViewModel)DataContext)`），JSON 一律走
+`System.Text.Json` 源生成上下文（`AppJsonContext`）或 `JsonText` 结构化拼装，新增这类代码时不要退回反射。
 
 连接真实服务端：
 
@@ -133,7 +146,7 @@ src/SuwayomiClient
 
 | 组件 | 版本 | 说明 |
 |---|---|---|
-| .NET | **11.0**（SDK 11.0.100） | `net11.0`，框架依赖发布 |
+| .NET | **11.0**（SDK 11.0.100） | `net11.0`，框架依赖 / NativeAOT 双发布 |
 | Avalonia | **12.1.6** | Desktop / Themes.Fluent / Fonts.Inter；12.x 起不再单独发布 `Avalonia.Diagnostics` |
 | CommunityToolkit.Mvvm | 8.4.2 | 源生成器（`[ObservableProperty]` / `[RelayCommand]`） |
 | Sdcb.SimdPaddleOCR | 2.0.0 + ChineseV6Small 1.0.0 | 本地 OCR，纯托管推理 |
@@ -152,7 +165,7 @@ src/SuwayomiClient
 - 真实图源的内页可能是横向分镜（如 800×625），阅读器会按原比例留黑边显示；
 - 阅读器的 `FitMode / 右到左 / 纵向连续` 设置项已在模型中预留，界面尚未暴露；
 - 扩展的安装、更新需在 Suwayomi WebUI 完成（客户端只做展示，与服务端保持一致）；
-- 仅在 Windows 11 + .NET 11（SDK 11.0.100）上验证；框架依赖发布，需要本机安装 .NET 11 桌面运行时。
+- 仅在 Windows 11 + .NET 11（SDK 11.0.100）上验证；默认框架依赖发布需要本机安装 .NET 11 桌面运行时，改用 NativeAOT 发布则不需要。
 
 ### 窗口与滚动
 

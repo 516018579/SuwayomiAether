@@ -16,7 +16,10 @@
     <ServerGarbageCollection>true</ServerGarbageCollection>
     <EnableCompressionInSingleFile>false</EnableCompressionInSingleFile>
     <NoWarn>$(NoWarn);CS0618;AVLN3001</NoWarn>
-		<!--<PublishAot>true</PublishAot>-->
+    <!-- NativeAOT：默认不开启发布，但日常编译就打开裁剪/AOT 分析器，让反射用法当场暴露成警告。 -->
+    <EnableAotAnalyzer>true</EnableAotAnalyzer>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>
   </PropertyGroup>
 
   <ItemGroup>
