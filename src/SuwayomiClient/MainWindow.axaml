@@ -83,11 +83,11 @@
   </Window.Styles>
 
   <!-- ================================================================ 图层 -->
-  <Grid arc:GlassBackdrop.Source="{Binding #Aurora}">
+  <Grid arc:GlassBackdrop.Source="{CompiledBinding #Aurora}">
     <Border Background="{DynamicResource WindowScrimBrush}"
-            Opacity="{Binding Settings.Appearance.AcrylicWindow, Converter={StaticResource ScrimOpacity}}" />
-    <controls:AuroraBackdrop x:Name="Aurora" Intensity="{Binding Settings.Appearance.AuroraIntensity}"
-                             Animate="{Binding AuroraAnimate}" />
+            Opacity="{CompiledBinding Settings.Appearance.AcrylicWindow, Converter={StaticResource ScrimOpacity}}" />
+    <controls:AuroraBackdrop x:Name="Aurora" Intensity="{CompiledBinding Settings.Appearance.AuroraIntensity}"
+                             Animate="{CompiledBinding AuroraAnimate}" />
     <Border IsHitTestVisible="False" Background="{DynamicResource WindowVeilBrush}" />
 
     <Grid RowDefinitions="Auto,*">
@@ -100,9 +100,9 @@
 
       <!-- ============================================================ 标题栏 -->
       <Border x:Name="TitleBar" Grid.Row="0" Grid.ColumnSpan="2"
-              Height="{Binding TitleBarHeightValue}"
-              Opacity="{Binding TitleBarOpacity}"
-              IsHitTestVisible="{Binding ShowTitleBar}"
+              Height="{CompiledBinding TitleBarHeightValue}"
+              Opacity="{CompiledBinding TitleBarOpacity}"
+              IsHitTestVisible="{CompiledBinding ShowTitleBar}"
               Background="Transparent"
               PointerPressed="TitleBar_PointerPressed">
         <!-- 标题栏高度与透明度都走动画：阅读器是沉浸态，返回时它要和侧栏、
@@ -138,9 +138,9 @@
       <!-- ============================================================ 侧边栏 -->
       <Border Grid.Row="1" Grid.Column="0" Background="Transparent"
               BorderThickness="0"
-              Width="{Binding SidebarWidthValue}"
-              Opacity="{Binding SidebarOpacity}"
-              IsHitTestVisible="{Binding IsSidebarVisible}"
+              Width="{CompiledBinding SidebarWidthValue}"
+              Opacity="{CompiledBinding SidebarOpacity}"
+              IsHitTestVisible="{CompiledBinding IsSidebarVisible}"
               ClipToBounds="True">
         <!-- 侧栏宽度动画与内容区 CrossFade（0.2s）接力：进出阅读器时侧栏是「滑开」
              而不是「消失」，内容区宽度也随之一齐变化。 -->
@@ -153,7 +153,7 @@
         <Panel>
           <!-- 侧栏底做成磨砂玻璃：把背景那层极光再画一份并模糊，再蒙一层半透明薄纱，
                这样侧栏透出后面的光斑，而不是一块实心奶白板。 -->
-          <controls:AuroraBackdrop Intensity="{Binding Settings.Appearance.AuroraIntensity}" Animate="False">
+          <controls:AuroraBackdrop Intensity="{CompiledBinding Settings.Appearance.AuroraIntensity}" Animate="False">
             <controls:AuroraBackdrop.Effect>
               <BlurEffect Radius="64" />
             </controls:AuroraBackdrop.Effect>
@@ -196,35 +196,35 @@
               </StackPanel>
             </StackPanel>
 
-            <ItemsControl ItemsSource="{Binding NavItems}">
+            <ItemsControl ItemsSource="{CompiledBinding NavItems}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:NavItem">
-                  <arc:Button Classes="navbtn" Classes.navactive="{Binding IsActive}" Variant="Ghost" Height="54" Padding="0"
+                  <arc:Button Classes="navbtn" Classes.navactive="{CompiledBinding IsActive}" Variant="Ghost" Height="54" Padding="0"
                               HorizontalAlignment="Stretch"
                               HorizontalContentAlignment="Stretch"
                               VerticalContentAlignment="Center"
                               IsPressScaleEnabled="False"
-                              Command="{Binding $parent[Window].DataContext.NavigateCommand}"
-                              CommandParameter="{Binding}">
-                    <Border Classes="nav" Classes.active="{Binding IsActive}"
+                              Command="{CompiledBinding $parent[Window].DataContext.NavigateCommand}"
+                              CommandParameter="{CompiledBinding}">
+                    <Border Classes="nav" Classes.active="{CompiledBinding IsActive}"
                             HorizontalAlignment="Stretch"
-                            Width="{Binding $parent[Button].Bounds.Width}">
+                            Width="{CompiledBinding $parent[Button].Bounds.Width}">
                       <Grid ColumnDefinitions="Auto,*,Auto">
                         <Border Grid.Column="0" Width="30" Height="30" CornerRadius="9"
                                 Background="{DynamicResource NavIconBrush}" VerticalAlignment="Center"
-                                Classes="navicon" Classes.active-child="{Binding IsActive}">
-                          <controls:Icon Data="{Binding Icon}" Width="16" Height="16"
+                                Classes="navicon" Classes.active-child="{CompiledBinding IsActive}">
+                          <controls:Icon Data="{CompiledBinding Icon}" Width="16" Height="16"
                                          Foreground="{DynamicResource TextSecondaryBrush}"
                                          HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
                         <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center" Spacing="1">
-                          <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="Medium" />
-                          <TextBlock Text="{Binding Caption}" Classes="micro"
+                          <TextBlock Text="{CompiledBinding Title}" FontSize="13" FontWeight="Medium" />
+                          <TextBlock Text="{CompiledBinding Caption}" Classes="micro"
                                      Foreground="{DynamicResource TextTertiaryBrush}" />
                         </StackPanel>
                         <Border Grid.Column="2" Width="3" Height="18" CornerRadius="2"
                                 Background="{DynamicResource AccentBrush}" VerticalAlignment="Center"
-                                IsVisible="{Binding IsActive}" />
+                                IsVisible="{CompiledBinding IsActive}" />
                       </Grid>
                     </Border>
                   </arc:Button>
@@ -241,11 +241,11 @@
                   <StackPanel Orientation="Horizontal" Spacing="7">
                     <Ellipse Width="6" Height="6" VerticalAlignment="Center"
                              Fill="{DynamicResource Accent3Brush}"
-                             IsVisible="{Binding $parent[Window].DataContext.AiReady}" />
+                             IsVisible="{CompiledBinding $parent[Window].DataContext.AiReady}" />
                     <Ellipse Width="6" Height="6" VerticalAlignment="Center"
                              Fill="{DynamicResource WarnBrush}"
-                             IsVisible="{Binding $parent[Window].DataContext.AiNotReady}" />
-                    <TextBlock Text="{Binding $parent[Window].DataContext.AiStatus}"
+                             IsVisible="{CompiledBinding $parent[Window].DataContext.AiNotReady}" />
+                    <TextBlock Text="{CompiledBinding $parent[Window].DataContext.AiStatus}"
                                Classes="micro" Foreground="{DynamicResource TextSecondaryBrush}"
                                TextTrimming="CharacterEllipsis" />
                   </StackPanel>
@@ -260,7 +260,7 @@
           <!-- 状态页脚 -->
           <StackPanel Grid.Row="2" Spacing="10">
             <Border Height="1" Background="{DynamicResource HairlineBrush}" Margin="6,0,6,4" />
-            <Border CornerRadius="12" Background="{DynamicResource GlassFillBrush}" Padding="11,9" ToolTip.Tip="{Binding StatusDetail}">
+            <Border CornerRadius="12" Background="{DynamicResource GlassFillBrush}" Padding="11,9" ToolTip.Tip="{CompiledBinding StatusDetail}">
               <StackPanel Spacing="3">
                 <StackPanel Orientation="Horizontal" Spacing="7">
                   <Ellipse Width="6" Height="6" VerticalAlignment="Center">
@@ -268,9 +268,9 @@
                       <SolidColorBrush Color="#4ADEC0" />
                     </Ellipse.Fill>
                   </Ellipse>
-                  <TextBlock Text="{Binding ServerStatus}" FontSize="11.5" FontWeight="SemiBold" />
+                  <TextBlock Text="{CompiledBinding ServerStatus}" FontSize="11.5" FontWeight="SemiBold" />
                 </StackPanel>
-                <TextBlock Text="{Binding StatusDetail}" Classes="micro"
+                <TextBlock Text="{CompiledBinding StatusDetail}" Classes="micro"
                            Foreground="{DynamicResource TextTertiaryBrush}"
                            TextTrimming="CharacterEllipsis" MaxLines="1" />
               </StackPanel>
@@ -289,7 +289,7 @@
         <Border.RenderTransform>
           <TranslateTransform />
         </Border.RenderTransform>
-        <ContentControl Content="{Binding Current}"
+        <ContentControl Content="{CompiledBinding Current}"
                         HorizontalContentAlignment="Stretch"
                         VerticalContentAlignment="Stretch">
           <ContentControl.DataTemplates>

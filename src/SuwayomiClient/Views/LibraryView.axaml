@@ -171,36 +171,36 @@
         <!-- ============================================================ 头部 -->
         <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
           <StackPanel Spacing="10">
-            <SelectableTextBlock Text="{Binding Greeting}" Classes="display" />
+            <SelectableTextBlock Text="{CompiledBinding Greeting}" Classes="display" />
             <StackPanel Orientation="Horizontal" Spacing="8">
-              <arc:Badge Content="{Binding CountLabel}" Tone="Neutral" Size="Small" />
-              <arc:Badge Content="{Binding UnreadLabel}" Tone="Info" Size="Small" />
-              <arc:Badge Content="{Binding SourceBadge}" Tone="Success" Size="Small" />
+              <arc:Badge Content="{CompiledBinding CountLabel}" Tone="Neutral" Size="Small" />
+              <arc:Badge Content="{CompiledBinding UnreadLabel}" Tone="Info" Size="Small" />
+              <arc:Badge Content="{CompiledBinding SourceBadge}" Tone="Success" Size="Small" />
             </StackPanel>
           </StackPanel>
 
           <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
             <arc:SearchField Width="240" IsLabelVisible="False" FontSize="12.5"
                              Placeholder="搜索标题 / 作者 / 标签"
-                             Text="{Binding SearchText, Mode=TwoWay}" />
+                             Text="{CompiledBinding SearchText, Mode=TwoWay}" />
 
             <arc:Select Width="124" MinWidth="0" FontSize="12.5" Placeholder="排序"
-                        ItemsSource="{Binding SortOptions}"
-                        SelectedItem="{Binding SelectedSort, Mode=TwoWay}" />
+                        ItemsSource="{CompiledBinding SortOptions}"
+                        SelectedItem="{CompiledBinding SelectedSort, Mode=TwoWay}" />
 
-            <arc:Button Variant="Secondary" Command="{Binding RefreshCommand}" arc:Tooltip.Tip="刷新书架">
-              <lucide:LucideIcon Kind="RefreshCw" Size="16" Classes.spin="{Binding IsBusy}" />
+            <arc:Button Variant="Secondary" Command="{CompiledBinding RefreshCommand}" arc:Tooltip.Tip="刷新书架">
+              <lucide:LucideIcon Kind="RefreshCw" Size="16" Classes.spin="{CompiledBinding IsBusy}" />
             </arc:Button>
 
           </StackPanel>
         </Grid>
 
         <!-- ============================================================ 主卡片 -->
-        <arc:Skeleton Height="264" Lines="3" IsVisible="{Binding ShowSkeleton}" Label="正在载入推荐" />
+        <arc:Skeleton Height="264" Lines="3" IsVisible="{CompiledBinding ShowSkeleton}" Label="正在载入推荐" />
 
         <Border x:Name="HeroCard" CornerRadius="{arc:ArcDesignTokenResource RadiusPanel}" ClipToBounds="True"
                 BoxShadow="0 26 60 0 #66000000"
-                IsVisible="{Binding Featured, Converter={x:Static ObjectConverters.IsNotNull}}"
+                IsVisible="{CompiledBinding Featured, Converter={x:Static ObjectConverters.IsNotNull}}"
                 Height="264">
           <Grid>
             <!-- 底色：淡紫 → 粉白 → 淡青的斜向渐变（深浅两套值在 Theme.axaml） -->
@@ -229,19 +229,19 @@
             <Grid Margin="34,0" ColumnDefinitions="*,Auto">
               <StackPanel VerticalAlignment="Center" Spacing="12" MaxWidth="560" HorizontalAlignment="Left">
                 <TextBlock Text="继续你的旅程" Classes="micro" />
-                <SelectableTextBlock Text="{Binding Featured.Title}" FontSize="32" FontWeight="Bold"
+                <SelectableTextBlock Text="{CompiledBinding Featured.Title}" FontSize="32" FontWeight="Bold"
                                      Classes="copy-title" ToolTip.Tip="右键复制标题"
                                      TextTrimming="CharacterEllipsis" />
-                <TextBlock Text="{Binding Featured.Description}" Classes="caption" MaxLines="2"
+                <TextBlock Text="{CompiledBinding Featured.Description}" Classes="caption" MaxLines="2"
                            TextTrimming="CharacterEllipsis" LineHeight="20" />
                 <StackPanel Orientation="Horizontal" Spacing="8">
-                  <arc:Badge Content="{Binding Featured.GenreLine}" Tone="Info" Size="Small" />
-                  <arc:Badge Content="{Binding Featured.AuthorLine}" Tone="Neutral" Size="Small" />
-                  <arc:Badge Content="{Binding Featured.UnreadBadge}" Tone="Success" Size="Small" />
+                  <arc:Badge Content="{CompiledBinding Featured.GenreLine}" Tone="Info" Size="Small" />
+                  <arc:Badge Content="{CompiledBinding Featured.AuthorLine}" Tone="Neutral" Size="Small" />
+                  <arc:Badge Content="{CompiledBinding Featured.UnreadBadge}" Tone="Success" Size="Small" />
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,6,0,0">
                   <!-- 继续阅读占主 CTA 位：直接接着读历史记录里最新的一条（没有历史时退回当前推荐那本）。 -->
-                  <arc:Button Variant="Primary" Command="{Binding ContinueLatestCommand}"
+                  <arc:Button Variant="Primary" Command="{CompiledBinding ContinueLatestCommand}"
                               arc:Tooltip.Tip="继续阅读最近在读的一本">
                     <StackPanel Orientation="Horizontal" Spacing="8">
                       <lucide:LucideIcon Kind="Play" Size="16" />
@@ -256,69 +256,69 @@
                    绘制顺序 = 子元素顺序，所以「中间」那个必须写在最后，当前这本才压在最上层。 -->
               <Panel x:Name="HeroFan" Grid.Column="1" Width="392" Height="238" VerticalAlignment="Center"
                      HorizontalAlignment="Right" Margin="0,0,6,0">
-                <Button x:Name="HeroLeftCard" Classes="herofan left" DataContext="{Binding HeroLeft}"
-                        IsVisible="{Binding Manga, Converter={x:Static ObjectConverters.IsNotNull}}"
-                        Command="{Binding $parent[UserControl].DataContext.SelectHeroCommand}"
-                        CommandParameter="{Binding}"
-                        arc:Tooltip.Tip="{Binding Manga.Title}">
+                <Button x:Name="HeroLeftCard" Classes="herofan left" DataContext="{CompiledBinding HeroLeft}"
+                        IsVisible="{CompiledBinding Manga, Converter={x:Static ObjectConverters.IsNotNull}}"
+                        Command="{CompiledBinding $parent[UserControl].((vm:LibraryViewModel)DataContext).SelectHeroCommand}"
+                        CommandParameter="{CompiledBinding}"
+                        arc:Tooltip.Tip="{CompiledBinding Manga.Title}">
                   <Panel Width="150" Height="212">
                     <Border Classes="heroart" Width="150" Height="212"
                             CornerRadius="{arc:ArcDesignTokenResource RadiusControl}" ClipToBounds="True"
                             BoxShadow="0 22 46 0 #7F000000">
-                      <Image Source="{Binding Manga.Cover}" Stretch="UniformToFill" />
+                      <Image Source="{CompiledBinding Manga.Cover}" Stretch="UniformToFill" />
                     </Border>
 
                     <!-- 进入漫画：平时隐藏，鼠标移到这张封面上才淡入 -->
                     <Button Classes="cardaction"
                             HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,6,6"
                             RenderTransform="scale(1.21)"
-                            Command="{Binding $parent[UserControl].DataContext.OpenCommand}"
-                            CommandParameter="{Binding Manga}" arc:Tooltip.Tip="进入漫画">
+                            Command="{CompiledBinding $parent[UserControl].((vm:LibraryViewModel)DataContext).OpenCommand}"
+                            CommandParameter="{CompiledBinding Manga}" arc:Tooltip.Tip="进入漫画">
                       <lucide:LucideIcon Kind="BookOpen" Size="15" Foreground="White" />
                     </Button>
                   </Panel>
                 </Button>
 
-                <Button x:Name="HeroRightCard" Classes="herofan right" DataContext="{Binding HeroRight}"
-                        IsVisible="{Binding Manga, Converter={x:Static ObjectConverters.IsNotNull}}"
-                        Command="{Binding $parent[UserControl].DataContext.SelectHeroCommand}"
-                        CommandParameter="{Binding}"
-                        arc:Tooltip.Tip="{Binding Manga.Title}">
+                <Button x:Name="HeroRightCard" Classes="herofan right" DataContext="{CompiledBinding HeroRight}"
+                        IsVisible="{CompiledBinding Manga, Converter={x:Static ObjectConverters.IsNotNull}}"
+                        Command="{CompiledBinding $parent[UserControl].((vm:LibraryViewModel)DataContext).SelectHeroCommand}"
+                        CommandParameter="{CompiledBinding}"
+                        arc:Tooltip.Tip="{CompiledBinding Manga.Title}">
                   <Panel Width="150" Height="212">
                     <Border Classes="heroart" Width="150" Height="212"
                             CornerRadius="{arc:ArcDesignTokenResource RadiusControl}" ClipToBounds="True"
                             BoxShadow="0 22 46 0 #7F000000">
-                      <Image Source="{Binding Manga.Cover}" Stretch="UniformToFill" />
+                      <Image Source="{CompiledBinding Manga.Cover}" Stretch="UniformToFill" />
                     </Border>
 
                     <!-- 进入漫画：平时隐藏，鼠标移到这张封面上才淡入 -->
                     <Button Classes="cardaction"
                             HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,6,6"
                             RenderTransform="scale(1.21)"
-                            Command="{Binding $parent[UserControl].DataContext.OpenCommand}"
-                            CommandParameter="{Binding Manga}" arc:Tooltip.Tip="进入漫画">
+                            Command="{CompiledBinding $parent[UserControl].((vm:LibraryViewModel)DataContext).OpenCommand}"
+                            CommandParameter="{CompiledBinding Manga}" arc:Tooltip.Tip="进入漫画">
                       <lucide:LucideIcon Kind="BookOpen" Size="15" Foreground="White" />
                     </Button>
                   </Panel>
                 </Button>
 
-                <Button x:Name="HeroCenterCard" Classes="herofan center" DataContext="{Binding HeroCenter}"
-                        IsVisible="{Binding Manga, Converter={x:Static ObjectConverters.IsNotNull}}"
-                        Command="{Binding $parent[UserControl].DataContext.SelectHeroCommand}"
-                        CommandParameter="{Binding}"
-                        arc:Tooltip.Tip="{Binding Manga.Title}">
+                <Button x:Name="HeroCenterCard" Classes="herofan center" DataContext="{CompiledBinding HeroCenter}"
+                        IsVisible="{CompiledBinding Manga, Converter={x:Static ObjectConverters.IsNotNull}}"
+                        Command="{CompiledBinding $parent[UserControl].((vm:LibraryViewModel)DataContext).SelectHeroCommand}"
+                        CommandParameter="{CompiledBinding}"
+                        arc:Tooltip.Tip="{CompiledBinding Manga.Title}">
                   <Panel Width="150" Height="212">
                     <Border Classes="heroart" Width="150" Height="212"
                             CornerRadius="{arc:ArcDesignTokenResource RadiusControl}" ClipToBounds="True"
                             BoxShadow="0 26 52 0 #8C000000">
-                      <Image Source="{Binding Manga.Cover}" Stretch="UniformToFill" />
+                      <Image Source="{CompiledBinding Manga.Cover}" Stretch="UniformToFill" />
                     </Border>
 
                     <!-- 进入漫画：平时隐藏，鼠标移到这张封面上才淡入 -->
                     <Button Classes="cardaction"
                             HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,8,8"
-                            Command="{Binding $parent[UserControl].DataContext.OpenCommand}"
-                            CommandParameter="{Binding Manga}" arc:Tooltip.Tip="进入漫画">
+                            Command="{CompiledBinding $parent[UserControl].((vm:LibraryViewModel)DataContext).OpenCommand}"
+                            CommandParameter="{CompiledBinding Manga}" arc:Tooltip.Tip="进入漫画">
                       <lucide:LucideIcon Kind="BookOpen" Size="15" Foreground="White" />
                     </Button>
                   </Panel>
@@ -333,18 +333,18 @@
         <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
           <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
             <SelectableTextBlock Text="书架" Classes="h2" />
-            <arc:Badge Content="{Binding ShelfBadge}" Tone="Neutral" Size="Small" VerticalAlignment="Center" />
+            <arc:Badge Content="{CompiledBinding ShelfBadge}" Tone="Neutral" Size="Small" VerticalAlignment="Center" />
           </StackPanel>
 
           <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6"
-                      IsVisible="{Binding HasSearch}">
+                      IsVisible="{CompiledBinding HasSearch}">
             <TextBlock Text="筛选自" Classes="micro" VerticalAlignment="Center" />
-            <arc:Button Variant="Text" Size="Small" Command="{Binding ClearSearchCommand}" Content="清除" />
+            <arc:Button Variant="Text" Size="Small" Command="{CompiledBinding ClearSearchCommand}" Content="清除" />
           </StackPanel>
         </Grid>
 
         <!-- ============================================================ 加载骨架 -->
-        <ItemsControl IsVisible="{Binding ShowSkeleton}" ItemsSource="{Binding SkeletonSlots}">
+        <ItemsControl IsVisible="{CompiledBinding ShowSkeleton}" ItemsSource="{CompiledBinding SkeletonSlots}">
           <ItemsControl.ItemsPanel>
             <ItemsPanelTemplate>
               <WrapPanel Orientation="Horizontal" />
@@ -361,8 +361,8 @@
         </ItemsControl>
 
         <!-- ============================================================ 卡片 -->
-        <ItemsControl x:Name="CardsGrid" ItemsSource="{Binding Rows}"
-                      IsVisible="{Binding !ShowSkeleton}"
+        <ItemsControl x:Name="CardsGrid" ItemsSource="{CompiledBinding Rows}"
+                      IsVisible="{CompiledBinding !ShowSkeleton}"
                       SizeChanged="OnCardsGridSizeChanged">
           <ItemsControl.ItemsPanel>
             <ItemsPanelTemplate>
@@ -375,7 +375,7 @@
           </ItemsControl.ItemsPanel>
           <ItemsControl.ItemTemplate>
             <DataTemplate>
-              <ItemsControl ItemsSource="{Binding Cards}">
+              <ItemsControl ItemsSource="{CompiledBinding Cards}">
                 <ItemsControl.ItemsPanel>
                   <ItemsPanelTemplate>
                     <StackPanel Orientation="Horizontal" />
@@ -387,17 +387,17 @@
                    外壳是原生 Button，样式来自 Styles.axaml 的 Button.card。 -->
               <Panel Width="164" Margin="0,0,20,26" VerticalAlignment="Top"
                      AttachedToVisualTree="OnCardAttached"
-                     Classes.removing="{Binding IsRemovalPending}">
+                     Classes.removing="{CompiledBinding IsRemovalPending}">
                 <Button Classes="card" Width="164" VerticalAlignment="Top"
-                        IsEnabled="{Binding !IsRemovalPending}"
-                        Command="{Binding $parent[UserControl].DataContext.OpenCommand}"
-                        CommandParameter="{Binding}">
+                        IsEnabled="{CompiledBinding !IsRemovalPending}"
+                        Command="{CompiledBinding $parent[UserControl].((vm:LibraryViewModel)DataContext).OpenCommand}"
+                        CommandParameter="{CompiledBinding}">
                   <StackPanel Spacing="10">
                     <Border Height="236" CornerRadius="13" ClipToBounds="True"
                             BoxShadow="0 12 28 0 #66000000">
                       <Grid>
                         <Border Background="{DynamicResource BgElev2Brush}" />
-                        <Image Source="{Binding Cover}" Stretch="UniformToFill" />
+                        <Image Source="{CompiledBinding Cover}" Stretch="UniformToFill" />
                         <Border VerticalAlignment="Bottom" Height="86" IsHitTestVisible="False">
                           <Border.Background>
                             <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
@@ -407,10 +407,10 @@
                           </Border.Background>
                         </Border>
 
-                        <Border IsVisible="{Binding HasUnread}" CornerRadius="9"
+                        <Border IsVisible="{CompiledBinding HasUnread}" CornerRadius="9"
                                 Background="#B37C6BFF" Padding="7,3"
                                 HorizontalAlignment="Right" VerticalAlignment="Top" Margin="10">
-                          <TextBlock Text="{Binding UnreadBadge}" FontSize="11" FontWeight="SemiBold"
+                          <TextBlock Text="{CompiledBinding UnreadBadge}" FontSize="11" FontWeight="SemiBold"
                                      Foreground="#FFFFFFFF" VerticalAlignment="Center" />
                         </Border>
 
@@ -423,7 +423,7 @@
                           <!-- 磨砂玻璃底：让长按按钮在封面上呈半透明模糊，而不是一块实心 Danger 色。
                                玻璃底与按钮共用显隐（透明度跟着长按按钮走），
                                并且不参与命中测试，指针事件仍然落在按钮上。 -->
-                          <Panel IsHitTestVisible="False" Opacity="{Binding #DelCard.Opacity}">
+                          <Panel IsHitTestVisible="False" Opacity="{CompiledBinding #DelCard.Opacity}">
                             <arc:GlassCard Padding="0" CornerRadius="15"
                                            HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
                             <!-- 再压一层半透明卡底色：只靠玻璃太通透，封面花纹会透出来 -->
@@ -437,17 +437,17 @@
                                              HoldDuration="0:0:0.9" Tone="Danger"
                                              Width="140" Height="30" MinHeight="0" Padding="10,0" FontSize="11"
                                              Background="Transparent" BorderThickness="0"
-                                             IsConfirmed="{Binding IsRemovalPending, Mode=OneWay}"
-                                             Command="{Binding $parent[UserControl].DataContext.BeginRemoveCommand}"
-                                             CommandParameter="{Binding}" />
+                                             IsConfirmed="{CompiledBinding IsRemovalPending, Mode=OneWay}"
+                                             Command="{CompiledBinding $parent[UserControl].((vm:LibraryViewModel)DataContext).BeginRemoveCommand}"
+                                             CommandParameter="{CompiledBinding}" />
                         </Grid>
                       </Grid>
                     </Border>
 
                     <StackPanel Spacing="3" HorizontalAlignment="Stretch">
-                      <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold"
+                      <TextBlock Text="{CompiledBinding Title}" FontSize="13" FontWeight="SemiBold"
                                  MaxLines="1" TextTrimming="CharacterEllipsis" />
-                      <TextBlock Text="{Binding SubLine}" FontSize="11.5" MaxLines="1"
+                      <TextBlock Text="{CompiledBinding SubLine}" FontSize="11.5" MaxLines="1"
                                  Foreground="{DynamicResource TextSecondaryBrush}"
                                  TextTrimming="CharacterEllipsis" />
                     </StackPanel>
@@ -455,7 +455,7 @@
                 </Button>
 
                 <!-- 待移除：卡片禁用，只留一个撤回入口；窗口结束后才真正从书架消失。 -->
-                <Border IsVisible="{Binding IsRemovalPending}"
+                <Border IsVisible="{CompiledBinding IsRemovalPending}"
                         CornerRadius="13" Background="#E60A0C12"
                         BorderThickness="1" BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}">
                   <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="9">
@@ -464,8 +464,8 @@
                     <TextBlock Text="已移出书架" FontSize="12" HorizontalAlignment="Center"
                                Foreground="{arc:ArcDesignTokenResource TextSecondary}" />
                     <arc:Button Variant="Secondary" Size="Small" Content="撤回"
-                                Command="{Binding $parent[UserControl].DataContext.UndoRemoveCommand}"
-                                CommandParameter="{Binding}" />
+                                Command="{CompiledBinding $parent[UserControl].((vm:LibraryViewModel)DataContext).UndoRemoveCommand}"
+                                CommandParameter="{CompiledBinding}" />
                   </StackPanel>
                 </Border>
               </Panel>
@@ -477,7 +477,7 @@
         </ItemsControl>
 
         <!-- ============================================================ 空状态 -->
-        <arc:EmptyState IsVisible="{Binding ShowEmpty}"
+        <arc:EmptyState IsVisible="{CompiledBinding ShowEmpty}"
                         Title="没有匹配的作品"
                         Description="换个关键词，或者清除筛选条件"
                         HorizontalAlignment="Center" Margin="0,40,0,0">
@@ -485,7 +485,7 @@
             <lucide:LucideIcon Kind="BookOpen" Size="28" />
           </arc:EmptyState.Icon>
           <arc:EmptyState.Action>
-            <arc:Button Variant="Secondary" Command="{Binding ClearSearchCommand}">
+            <arc:Button Variant="Secondary" Command="{CompiledBinding ClearSearchCommand}">
               <StackPanel Orientation="Horizontal" Spacing="7">
                 <lucide:LucideIcon Kind="X" Size="14" />
                 <TextBlock Text="清除筛选" VerticalAlignment="Center" />
@@ -494,8 +494,8 @@
           </arc:EmptyState.Action>
         </arc:EmptyState>
 
-        <arc:Alert Tone="Danger" IsOpen="{Binding HasError}" Title="书架出现问题"
-                   Content="{Binding Error}" />
+        <arc:Alert Tone="Danger" IsOpen="{CompiledBinding HasError}" Title="书架出现问题"
+                   Content="{CompiledBinding Error}" />
       </StackPanel>
     </arc:ScrollArea>
 
@@ -505,15 +505,15 @@
             Background="{arc:ArcDesignTokenResource SurfaceRaised}"
             BorderThickness="1" BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
             Padding="16,9"
-            IsHitTestVisible="False" IsVisible="{Binding HasClipboardNotice}">
+            IsHitTestVisible="False" IsVisible="{CompiledBinding HasClipboardNotice}">
       <StackPanel Orientation="Horizontal" Spacing="8">
         <lucide:LucideIcon Kind="Check" Size="15" />
-        <TextBlock Text="{Binding ClipboardNotice}" FontSize="12.5" VerticalAlignment="Center" />
+        <TextBlock Text="{CompiledBinding ClipboardNotice}" FontSize="12.5" VerticalAlignment="Center" />
       </StackPanel>
     </Border>
 
     <!-- 返回顶部：滚动超过阈值后出现在右下角，悬浮在内容之上而不随内容滚动 -->
-    <controls:ScrollToTopButton Classes="backtop" Target="{Binding #LibraryScroll}"
+    <controls:ScrollToTopButton Classes="backtop" Target="{CompiledBinding #LibraryScroll}"
                                 HorizontalAlignment="Right" VerticalAlignment="Bottom"
                                 Margin="0,0,36,28">
       <lucide:LucideIcon Kind="ArrowUp" Size="18" />
