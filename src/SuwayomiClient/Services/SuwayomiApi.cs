@@ -114,7 +114,7 @@ public sealed class SuwayomiApi
 
     private async Task<JsonElement> PostAsync(
         string query,
-        object? variables,
+        Dictionary<string, object?>? variables,
         CancellationToken ct,
         int timeoutSeconds = DefaultTimeoutSeconds)
     {
@@ -127,10 +127,12 @@ public sealed class SuwayomiApi
         }
 
         var token = budget.Token;
-        var payload = JsonSerializer.Serialize(new
+        // 变量树由匿名对象拼成，源生成上下文表达不了这种形态；这里用 JsonText 手写，
+        // 既有和 STJ 一样的转义，又不会落到 NativeAOT 下被裁掉的反射序列化上。
+        var payload = JsonText.Serialize(new Dictionary<string, object?>
         {
-            query,
-            variables
+            ["query"] = query,
+            ["variables"] = variables
         });
 
         HttpResponseMessage response;
@@ -279,7 +281,7 @@ public sealed class SuwayomiApi
             }
             """;
 
-        var data = await PostAsync(query, new { id }, ct).ConfigureAwait(false);
+        var data = await PostAsync(query, JsonText.Obj(("id", id)), ct).ConfigureAwait(false);
         return data.TryGetProperty("manga", out var node) && node.ValueKind == JsonValueKind.Object
             ? ReadManga(node)
             : null;
@@ -334,7 +336,7 @@ public sealed class SuwayomiApi
         List<JsonElement> nodes;
         try
         {
-            var data = await PostAsync(primary, new { limit, offset }, ct).ConfigureAwait(false);
+            var data = await PostAsync(primary, JsonText.Obj(("limit", limit), ("offset", offset)), ct).ConfigureAwait(false);
             nodes = data.TryGetProperty("chapters", out var box)
                 ? EnumerateNodes(box).ToList()
                 : [];
@@ -343,7 +345,7 @@ public sealed class SuwayomiApi
         {
             try
             {
-                var data = await PostAsync(fallback, new { limit, offset }, ct).ConfigureAwait(false);
+                var data = await PostAsync(fallback, JsonText.Obj(("limit", limit), ("offset", offset)), ct).ConfigureAwait(false);
                 nodes = data.TryGetProperty("chapters", out var box)
                     ? EnumerateNodes(box).ToList()
                     : [];
@@ -433,7 +435,7 @@ public sealed class SuwayomiApi
             """;
 
         // 在冷门扩展上，从图源拉取漫画的章节列表很慢。
-        var data = await PostAsync(mutation, new { id = mangaId }, ct, 180).ConfigureAwait(false);
+        var data = await PostAsync(mutation, JsonText.Obj(("id", mangaId)), ct, 180).ConfigureAwait(false);
         if (!data.TryGetProperty("fetchMangaAndChapters", out var payload) ||
             !payload.TryGetProperty("chapters", out var arr))
         {
@@ -474,14 +476,14 @@ public sealed class SuwayomiApi
         IReadOnlyList<JsonElement> nodes;
         try
         {
-            data = await PostAsync(primary, new { mangaId }, ct).ConfigureAwait(false);
+            data = await PostAsync(primary, JsonText.Obj(("mangaId", mangaId)), ct).ConfigureAwait(false);
             nodes = data.TryGetProperty("chapters", out var container)
                 ? EnumerateNodes(container).ToList()
                 : [];
         }
         catch (SuwayomiException)
         {
-            data = await PostAsync(fallback, new { mangaId }, ct).ConfigureAwait(false);
+            data = await PostAsync(fallback, JsonText.Obj(("mangaId", mangaId)), ct).ConfigureAwait(false);
             nodes = data.TryGetProperty("manga", out var manga) &&
                     manga.TryGetProperty("chapters", out var container)
                 ? EnumerateNodes(container).ToList()
@@ -634,7 +636,7 @@ public sealed class SuwayomiApi
         if (uninstall is { } u) patch["uninstall"] = u;
         if (update is { } up) patch["update"] = up;
 
-        var variables = new { input = new { id = pkgName, patch } };
+        var variables = JsonText.Obj(("input", JsonText.Obj(("id", pkgName), ("patch", patch))));
         var data = await PostAsync(mutation, variables, ct).ConfigureAwait(false);
         if (!data.TryGetProperty("updateExtension", out var payload)
             || !payload.TryGetProperty("extension", out var ext)
@@ -665,7 +667,9 @@ public sealed class SuwayomiApi
             }
             """;
 
-        var variables = new { input = new { ids = pkgNames.ToArray(), patch = new { update = true } } };
+        var variables = JsonText.Obj(("input", JsonText.Obj(
+            ("ids", pkgNames.ToArray()),
+            ("patch", JsonText.Obj(("update", true))))));
         await PostAsync(mutation, variables, ct).ConfigureAwait(false);
     }
 
@@ -711,14 +715,12 @@ public sealed class SuwayomiApi
             }
             """;
 
-        var variables = new
-        {
-            sourceId = sourceId.ToString(),
-            source = sourceId.ToString(),
-            query,
-            page,
-            type = string.IsNullOrWhiteSpace(query) ? "POPULAR" : "SEARCH"
-        };
+        var variables = JsonText.Obj(
+            ("sourceId", sourceId.ToString()),
+            ("source", sourceId.ToString()),
+            ("query", query),
+            ("page", page),
+            ("type", string.IsNullOrWhiteSpace(query) ? "POPULAR" : "SEARCH"));
 
         // 搜索会打到图源自己的站点，可能卡住。
         var data = await QueryWithFallbackAsync(primary, fallback, variables, ct, 90).ConfigureAwait(false);
@@ -747,7 +749,7 @@ public sealed class SuwayomiApi
             """;
 
         // 服务器可能得先从图源抓取该章节：留出几分钟。
-        var data = await PostAsync(mutation, new { chapterId }, ct, 180).ConfigureAwait(false);
+        var data = await PostAsync(mutation, JsonText.Obj(("chapterId", chapterId)), ct, 180).ConfigureAwait(false);
         if (!data.TryGetProperty("fetchChapterPages", out var payload) || payload.ValueKind != JsonValueKind.Object)
         {
             throw new SuwayomiException("无法获取章节页面，服务器未返回页面列表。");
@@ -774,7 +776,7 @@ public sealed class SuwayomiApi
             }
             """;
 
-        await PostAsync(mutation, new { id = chapterId, isRead }, ct).ConfigureAwait(false);
+        await PostAsync(mutation, JsonText.Obj(("id", chapterId), ("isRead", isRead)), ct).ConfigureAwait(false);
     }
 
     public async Task SetChapterProgressAsync(int chapterId, int lastPageRead, CancellationToken ct = default)
@@ -789,7 +791,7 @@ public sealed class SuwayomiApi
 
         try
         {
-            await PostAsync(mutation, new { id = chapterId, page = lastPageRead }, ct).ConfigureAwait(false);
+            await PostAsync(mutation, JsonText.Obj(("id", chapterId), ("page", lastPageRead)), ct).ConfigureAwait(false);
         }
         catch (SuwayomiException)
         {
@@ -807,7 +809,7 @@ public sealed class SuwayomiApi
             }
             """;
 
-        await PostAsync(mutation, new { id = mangaId, inLibrary }, ct).ConfigureAwait(false);
+        await PostAsync(mutation, JsonText.Obj(("id", mangaId), ("inLibrary", inLibrary)), ct).ConfigureAwait(false);
     }
 
     // ------------------------------------------------------------------ 解析
@@ -815,7 +817,7 @@ public sealed class SuwayomiApi
     private async Task<JsonElement> QueryWithFallbackAsync(
         string primary,
         string fallback,
-        object? variables,
+        Dictionary<string, object?>? variables,
         CancellationToken ct,
         int timeoutSeconds = DefaultTimeoutSeconds)
     {

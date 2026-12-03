@@ -61,13 +61,3 @@ public sealed class TranslationBatch
     public int ChapterId { get; set; }
     public List<PageTranslation> Pages { get; set; } = [];
 }
-
-internal static class TranslationJson
-{
-    public static readonly JsonSerializerOptions Options = new()
-    {
-        WriteIndented = true,
-        PropertyNameCaseInsensitive = true,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
-    };
-}

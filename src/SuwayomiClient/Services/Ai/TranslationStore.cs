@@ -42,8 +42,8 @@ public static class TranslationStore
                 return [];
             }
 
-            var batch = JsonSerializer.Deserialize<TranslationBatch>(
-                File.ReadAllText(path), TranslationJson.Options);
+            var batch = JsonSerializer.Deserialize(
+                File.ReadAllText(path), TranslationJsonContext.Default.TranslationBatch);
             return batch?.Pages?.ToList() ?? [];
         }
         catch
@@ -105,7 +105,7 @@ public static class TranslationStore
 
                 System.IO.Directory.CreateDirectory(Directory);
                 var batch = new TranslationBatch { MangaId = mangaId, ChapterId = chapterId, Pages = pages };
-                File.WriteAllText(PathFor(mangaId, chapterId), JsonSerializer.Serialize(batch, TranslationJson.Options));
+                File.WriteAllText(PathFor(mangaId, chapterId), JsonSerializer.Serialize(batch, TranslationJsonContext.Default.TranslationBatch));
             }
             catch
             {
@@ -137,7 +137,7 @@ public static class TranslationStore
                 }
 
                 var batch = new TranslationBatch { MangaId = mangaId, ChapterId = chapterId, Pages = pages };
-                File.WriteAllText(path, JsonSerializer.Serialize(batch, TranslationJson.Options));
+                File.WriteAllText(path, JsonSerializer.Serialize(batch, TranslationJsonContext.Default.TranslationBatch));
             }
             catch
             {

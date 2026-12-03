@@ -88,8 +88,8 @@ public static class ScreenshotTextCache
                 return;
             }
 
-            var loaded = JsonSerializer.Deserialize<Dictionary<string, string>>(
-                File.ReadAllText(FilePath), TranslationJson.Options);
+            var loaded = JsonSerializer.Deserialize(
+                File.ReadAllText(FilePath), TranslationJsonContext.Default.DictionaryStringString);
             if (loaded is null)
             {
                 return;
@@ -114,7 +114,7 @@ public static class ScreenshotTextCache
         try
         {
             var temp = FilePath + ".tmp";
-            File.WriteAllText(temp, JsonSerializer.Serialize(Entries, TranslationJson.Options));
+            File.WriteAllText(temp, JsonSerializer.Serialize(Entries, TranslationJsonContext.Default.DictionaryStringString));
             File.Move(temp, FilePath, overwrite: true);
         }
         catch

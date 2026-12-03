@@ -653,7 +653,7 @@ public sealed class WebtoonWebHost : IAsyncDisposable
 
         // 重译子菜单列的是原文语言（不是译文语言），与设置页共用同一份清单。
         builder.Append("<script>window.__slangs=")
-            .Append(JsonSerializer.Serialize(Models.AiSettings.RetranslateSourceLanguages))
+            .Append(JsonText.Serialize(Models.AiSettings.RetranslateSourceLanguages))
             .Append(";</script>\n");
 
         // 「重新翻译 → 用其他模型重译」的候选清单：与语言清单一起进页面，动作回宿主再解析。
@@ -666,13 +666,13 @@ public sealed class WebtoonWebHost : IAsyncDisposable
             }
 
             var choice = _modelChoices[i];
-            builder.Append("{\"id\":").Append(JsonSerializer.Serialize(choice.Id))
-                .Append(",\"name\":").Append(JsonSerializer.Serialize(choice.Name))
+            builder.Append("{\"id\":").Append(JsonText.Str(choice.Id))
+                .Append(",\"name\":").Append(JsonText.Str(choice.Name))
                 .Append('}');
         }
 
         builder.Append("];window.__actmodel=")
-            .Append(JsonSerializer.Serialize(_activeModelId))
+            .Append(JsonText.Str(_activeModelId))
             .Append(";</script>\n");
 
         // 翻译层开关与外观：三层开关跟原生浮层一一对应，首次排版就按当前设置画。
@@ -1992,9 +1992,9 @@ public sealed class WebtoonWebHost : IAsyncDisposable
                 .Append(",\"y\":").Append(Num(block.Y))
                 .Append(",\"w\":").Append(Num(block.W))
                 .Append(",\"h\":").Append(Num(block.H))
-                .Append(",\"o\":").Append(JsonSerializer.Serialize(block.O ?? string.Empty))
-                .Append(",\"t\":").Append(JsonSerializer.Serialize(block.T ?? string.Empty))
-                .Append(",\"k\":").Append(JsonSerializer.Serialize(block.K ?? "speech"))
+                .Append(",\"o\":").Append(JsonText.Str(block.O ?? string.Empty))
+                .Append(",\"t\":").Append(JsonText.Str(block.T ?? string.Empty))
+                .Append(",\"k\":").Append(JsonText.Str(block.K ?? "speech"))
                 .Append(",\"i\":").Append(block.I)
                 .Append('}');
         }

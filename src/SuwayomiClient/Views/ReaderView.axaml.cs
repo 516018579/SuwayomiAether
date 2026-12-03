@@ -1412,7 +1412,7 @@ public partial class ReaderView : UserControl
             for (var i = from; i <= to; i++)
             {
                 var page = vm.Strip[i];
-                payload.Add(new { s = page.Source, a = page.Aspect });
+                payload.Add(JsonText.Obj(("s", page.Source), ("a", page.Aspect)));
                 pages.Add(new WebtoonWebPage(page.Source, page.Aspect));
             }
 
@@ -1428,7 +1428,7 @@ public partial class ReaderView : UserControl
                 translations.Add(blocks is null ? "null" : WebtoonWebHost.BlocksJson(blocks));
             }
 
-            var json = System.Text.Json.JsonSerializer.Serialize(payload);
+            var json = JsonText.Serialize(payload);
             await TryInvokeWebAsync($"window.__append && window.__append({json});", view).ConfigureAwait(true);
 
             var trJson = "[" + string.Join(",", translations) + "]";
@@ -1486,7 +1486,7 @@ public partial class ReaderView : UserControl
             return;
         }
 
-        var json = System.Text.Json.JsonSerializer.Serialize(text);
+        var json = JsonText.Str(text);
         _ = _webView.InvokeScript(
             $"window.__status && window.__status({json}, {(spin ? "true" : "false")});");
     }
@@ -1515,7 +1515,7 @@ public partial class ReaderView : UserControl
 
         var builder = new System.Text.StringBuilder(vm.Chapters.Count * 72 + 128);
         builder.Append("window.__picker && window.__picker({s:")
-            .Append(System.Text.Json.JsonSerializer.Serialize($"共 {vm.Chapters.Count} 话"))
+            .Append(JsonText.Str($"共 {vm.Chapters.Count} 话"))
             .Append(",i:").Append(current)
             .Append(",g:").Append(vm.IsChapterGridMode ? "1" : "0")
             .Append(",list:[");
@@ -1529,10 +1529,10 @@ public partial class ReaderView : UserControl
 
             var line = string.IsNullOrWhiteSpace(chapter.PickerLine) ? chapter.TitleLabel : chapter.PickerLine;
             builder.Append("{i:").Append(i)
-                .Append(",n:").Append(System.Text.Json.JsonSerializer.Serialize(chapter.NumberLabel))
-                .Append(",t:").Append(System.Text.Json.JsonSerializer.Serialize(line))
-                .Append(",s:").Append(System.Text.Json.JsonSerializer.Serialize(chapter.ShortNumber))
-                .Append(",h:").Append(System.Text.Json.JsonSerializer.Serialize(chapter.FullTitleHint))
+                .Append(",n:").Append(JsonText.Str(chapter.NumberLabel))
+                .Append(",t:").Append(JsonText.Str(line))
+                .Append(",s:").Append(JsonText.Str(chapter.ShortNumber))
+                .Append(",h:").Append(JsonText.Str(chapter.FullTitleHint))
                 .Append(",r:").Append(chapter.HasProgress ? "1" : "0")
                 .Append(",c:").Append(ReferenceEquals(chapter, vm.Chapter) ? "1" : "0")
                 .Append('}');
@@ -1600,7 +1600,7 @@ public partial class ReaderView : UserControl
             return false;
         }
 
-        var json = System.Text.Json.JsonSerializer.Serialize(text ?? string.Empty);
+        var json = JsonText.Str(text ?? string.Empty);
         _ = webView.InvokeScript(
             $"window.__toast && window.__toast({json}, {(kind == TKCode.Arc.ToastKind.Error ? "true" : "false")});");
         return true;
@@ -1625,17 +1625,15 @@ public partial class ReaderView : UserControl
         // 「重新翻译 → 用其他模型重译」的候选也跟着设置走：模型页改完回到阅读器，
         // 网页菜单不必等下次换章重建文档就能看到新模型。
         host.SetModelChoices(vm.ModelChoices, vm.ActiveModelId);
-        var models = System.Text.Json.JsonSerializer.Serialize(
-            vm.ModelChoices.Select(model => new { id = model.Id, name = model.DisplayName }));
-        var activeModel = System.Text.Json.JsonSerializer.Serialize(vm.ActiveModelId ?? string.Empty);
+        var models = JsonText.Serialize(
+            vm.ModelChoices.Select(model => JsonText.Obj(("id", model.Id), ("name", model.DisplayName))));
+        var activeModel = JsonText.Str(vm.ActiveModelId);
         _ = _webView.InvokeScript($"window.__models={models};window.__actmodel={activeModel};");
 
-        var json = System.Text.Json.JsonSerializer.Serialize(new
-        {
-            o = vm.ShowOriginal,
-            a = vm.Ai.BubbleOpacity,
-            s = vm.Ai.FontScale,
-        });
+        var json = JsonText.Serialize(JsonText.Obj(
+            ("o", vm.ShowOriginal),
+            ("a", vm.Ai.BubbleOpacity),
+            ("s", vm.Ai.FontScale)));
 
         var on = vm.ShowOverlay ? "true" : "false";
         _ = _webView.InvokeScript(
@@ -3024,15 +3022,13 @@ public partial class ReaderView : UserControl
                 continue;
             }
 
-            map.Add(new
-            {
-                id = overlay.Id,
-                page = overlay.PageIndex,
-                x = rect.X,
-                y = rect.Y,
-                w = rect.Width,
-                h = rect.Height
-            });
+            map.Add(JsonText.Obj(
+                ("id", overlay.Id),
+                ("page", overlay.PageIndex),
+                ("x", rect.X),
+                ("y", rect.Y),
+                ("w", rect.Width),
+                ("h", rect.Height)));
         }
 
         if (map.Count == 0)
@@ -3040,7 +3036,7 @@ public partial class ReaderView : UserControl
             return;
         }
 
-        var json = System.Text.Json.JsonSerializer.Serialize(map, WebJsonOptions);
+        var json = JsonText.Serialize(map);
         try
         {
             await _webView.InvokeScript($"window.__shotMap && window.__shotMap({json});").ConfigureAwait(true);
@@ -3067,37 +3063,35 @@ public partial class ReaderView : UserControl
             // 位置与框选矩形都由网页自己记着（SHOTMAP），这里只回编号与气泡内容。
             var blocks = overlay.Translation?.Blocks;
 
-            payload.Add(new
+            var blockPayload = new List<object>();
+            if (blocks is not null)
             {
-                id = overlay.Id,
-                x = overlay.Left,
-                y = overlay.Top,
-                w = overlay.Width,
-                h = overlay.Height,
-                busy = overlay.IsBusy,
-                b = blocks is null
-                    ? new List<object>()
-                    : blocks.Select(block => (object)new
-                    {
-                        x = block.X,
-                        y = block.Y,
-                        w = block.W,
-                        h = block.H,
-                        o = block.Original,
-                        t = block.Translated,
-                        k = block.Kind
-                    }).ToList()
-            });
+                foreach (var block in blocks)
+                {
+                    blockPayload.Add(JsonText.Obj(
+                        ("x", block.X),
+                        ("y", block.Y),
+                        ("w", block.W),
+                        ("h", block.H),
+                        ("o", block.Original),
+                        ("t", block.Translated),
+                        ("k", block.Kind)));
+                }
+            }
+
+            payload.Add(JsonText.Obj(
+                ("id", overlay.Id),
+                ("x", overlay.Left),
+                ("y", overlay.Top),
+                ("w", overlay.Width),
+                ("h", overlay.Height),
+                ("busy", overlay.IsBusy),
+                ("b", blockPayload)));
         }
 
-        var json = JsonSerializer.Serialize(payload, WebJsonOptions);
+        var json = JsonText.Serialize(payload);
         await TryInvokeWebAsync($"window.__shotSet && window.__shotSet({json});").ConfigureAwait(true);
     }
-
-    private static readonly JsonSerializerOptions WebJsonOptions = new()
-    {
-        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
-    };
 
     private bool _webShotSyncQueued;
 

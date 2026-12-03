@@ -78,8 +78,8 @@ public static class ShotOverlayStore
                     return [];
                 }
 
-                var batch = JsonSerializer.Deserialize<ShotOverlayBatch>(
-                    File.ReadAllText(path), TranslationJson.Options);
+                var batch = JsonSerializer.Deserialize(
+                    File.ReadAllText(path), TranslationJsonContext.Default.ShotOverlayBatch);
                 return batch?.Overlays?.ToList() ?? [];
             }
             catch
@@ -114,7 +114,7 @@ public static class ShotOverlayStore
                     ChapterId = chapterId,
                     Overlays = overlays.ToList()
                 };
-                File.WriteAllText(path, JsonSerializer.Serialize(batch, TranslationJson.Options));
+                File.WriteAllText(path, JsonSerializer.Serialize(batch, TranslationJsonContext.Default.ShotOverlayBatch));
             }
             catch
             {

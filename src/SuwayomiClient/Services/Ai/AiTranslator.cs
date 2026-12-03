@@ -335,7 +335,7 @@ public sealed class AiTranslator
         }
 
         userText.Append("待翻译数组（共 ").Append(texts.Count).Append(" 条）：\n");
-        userText.Append(JsonSerializer.Serialize(texts, TranslationJson.Options));
+        userText.Append(JsonText.Serialize(texts));
 
         var body = new Dictionary<string, object?>
         {
@@ -516,7 +516,7 @@ public sealed class AiTranslator
     private async Task<string> SendAsync(Dictionary<string, object?> body, CancellationToken ct, bool jsonMode = true)
     {
         var url = Endpoint;
-        var payload = JsonSerializer.Serialize(body);
+        var payload = JsonText.Serialize(body);
         var attempt = 0;
         var useJsonMode = jsonMode;
 
@@ -531,7 +531,7 @@ public sealed class AiTranslator
                 {
                     ["response_format"] = new Dictionary<string, object?> { ["type"] = "json_object" }
                 };
-                payload = JsonSerializer.Serialize(outgoing);
+                payload = JsonText.Serialize(outgoing);
             }
 
             HttpResponseMessage response;

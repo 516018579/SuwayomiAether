@@ -7,12 +7,9 @@ namespace Suwayomi.Client.Services;
 
 public static class SettingsStore
 {
-    private static readonly JsonSerializerOptions Options = new()
-    {
-        WriteIndented = true,
-        PropertyNameCaseInsensitive = true
-    };
-
+    // 序列化参数（缩进、大小写不敏感）搬到了 SettingsJsonContext 的
+    // [JsonSourceGenerationOptions] 里：NativeAOT 下必须用源生成的类型信息，
+    // 运行期传 JsonSerializerOptions 的那条反射路径会被裁掉。
     public static string Directory => AppPaths.DataRoot;
 
     public static string FilePath => AppPaths.SettingsFile;
@@ -26,7 +23,7 @@ public static class SettingsStore
             if (File.Exists(FilePath))
             {
                 var json = File.ReadAllText(FilePath);
-                var loaded = JsonSerializer.Deserialize<AppSettings>(json, Options);
+                var loaded = JsonSerializer.Deserialize(json, SettingsJsonContext.Default.AppSettings);
                 if (loaded is not null)
                 {
                     loaded.Ai ??= new AiSettings();
@@ -77,7 +74,7 @@ public static class SettingsStore
         try
         {
             System.IO.Directory.CreateDirectory(Directory);
-            File.WriteAllText(FilePath, JsonSerializer.Serialize(settings, Options));
+            File.WriteAllText(FilePath, JsonSerializer.Serialize(settings, SettingsJsonContext.Default.AppSettings));
         }
         catch
         {
