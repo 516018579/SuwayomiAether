@@ -89,8 +89,21 @@ public sealed partial class Manga : CommunityToolkit.Mvvm.ComponentModel.Observa
     public Avalonia.Media.Imaging.Bitmap? Cover
     {
         get => _cover;
-        private set => SetProperty(ref _cover, value);
+        private set
+        {
+            if (SetProperty(ref _cover, value))
+            {
+                OnPropertyChanged(nameof(HasCover));
+                OnPropertyChanged(nameof(NeedsCover));
+            }
+        }
     }
+
+    /// <summary>封面已解码：界面据此在「骨架」和「图片」之间切换。</summary>
+    public bool HasCover => _cover is not null;
+
+    /// <summary>封面还没到位（含解码失败）：界面显示骨架而不是一块空底色。</summary>
+    public bool NeedsCover => _cover is null;
 
     public string CoverSource => LocalCover ?? ThumbnailUrl ?? string.Empty;
 

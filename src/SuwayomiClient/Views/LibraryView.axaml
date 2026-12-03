@@ -265,7 +265,13 @@
                     <Border Classes="heroart" Width="150" Height="212"
                             CornerRadius="{arc:ArcDesignTokenResource RadiusControl}" ClipToBounds="True"
                             BoxShadow="0 22 46 0 #7F000000">
-                      <Image Source="{CompiledBinding Manga.Cover}" Stretch="UniformToFill" />
+                      <Grid>
+                        <Border Background="{DynamicResource BgElev2Brush}" />
+                        <arc:Skeleton Lines="6" Margin="16" VerticalAlignment="Center" IsAvatarVisible="True"
+                                     IsVisible="{CompiledBinding Manga.NeedsCover}" />
+                        <Image Source="{CompiledBinding Manga.Cover}" Stretch="UniformToFill"
+                               IsVisible="{CompiledBinding Manga.HasCover}" />
+                      </Grid>
                     </Border>
 
                     <!-- 进入漫画：平时隐藏，鼠标移到这张封面上才淡入 -->
@@ -288,7 +294,13 @@
                     <Border Classes="heroart" Width="150" Height="212"
                             CornerRadius="{arc:ArcDesignTokenResource RadiusControl}" ClipToBounds="True"
                             BoxShadow="0 22 46 0 #7F000000">
-                      <Image Source="{CompiledBinding Manga.Cover}" Stretch="UniformToFill" />
+                      <Grid>
+                        <Border Background="{DynamicResource BgElev2Brush}" />
+                        <arc:Skeleton Lines="6" Margin="16" VerticalAlignment="Center" IsAvatarVisible="True"
+                                     IsVisible="{CompiledBinding Manga.NeedsCover}" />
+                        <Image Source="{CompiledBinding Manga.Cover}" Stretch="UniformToFill"
+                               IsVisible="{CompiledBinding Manga.HasCover}" />
+                      </Grid>
                     </Border>
 
                     <!-- 进入漫画：平时隐藏，鼠标移到这张封面上才淡入 -->
@@ -311,7 +323,13 @@
                     <Border Classes="heroart" Width="150" Height="212"
                             CornerRadius="{arc:ArcDesignTokenResource RadiusControl}" ClipToBounds="True"
                             BoxShadow="0 26 52 0 #8C000000">
-                      <Image Source="{CompiledBinding Manga.Cover}" Stretch="UniformToFill" />
+                      <Grid>
+                        <Border Background="{DynamicResource BgElev2Brush}" />
+                        <arc:Skeleton Lines="6" Margin="16" VerticalAlignment="Center" IsAvatarVisible="True"
+                                     IsVisible="{CompiledBinding Manga.NeedsCover}" />
+                        <Image Source="{CompiledBinding Manga.Cover}" Stretch="UniformToFill"
+                               IsVisible="{CompiledBinding Manga.HasCover}" />
+                      </Grid>
                     </Border>
 
                     <!-- 进入漫画：平时隐藏，鼠标移到这张封面上才淡入 -->
@@ -353,7 +371,8 @@
           <ItemsControl.ItemTemplate>
             <DataTemplate>
               <StackPanel Width="164" Margin="0,0,20,26" Spacing="10">
-                <arc:Skeleton Height="236" Lines="1" Label="正在载入封面" />
+                <arc:Skeleton Height="236" Margin="16" Lines="4" VerticalAlignment="Center"
+                            IsAvatarVisible="True" Label="正在载入封面" />
                 <arc:Skeleton Lines="2" Label="正在载入标题" />
               </StackPanel>
             </DataTemplate>
@@ -397,8 +416,14 @@
                             BoxShadow="0 12 28 0 #66000000">
                       <Grid>
                         <Border Background="{DynamicResource BgElev2Brush}" />
-                        <Image Source="{CompiledBinding Cover}" Stretch="UniformToFill" />
-                        <Border VerticalAlignment="Bottom" Height="86" IsHitTestVisible="False">
+                        <!-- 封面还没解码出来时不摆一块空底色，而是盖一层骨架；解码完成再换成图片 -->
+                        <arc:Skeleton Lines="6" Margin="16" VerticalAlignment="Center" IsAvatarVisible="True"
+                                     IsVisible="{CompiledBinding NeedsCover}" />
+                        <Image Source="{CompiledBinding Cover}" Stretch="UniformToFill"
+                               IsVisible="{CompiledBinding HasCover}" />
+                        <!-- 底部压暗是给标题做对比的，骨架期间没有图片可压，藏起来 -->
+                        <Border VerticalAlignment="Bottom" Height="86" IsHitTestVisible="False"
+                                IsVisible="{CompiledBinding HasCover}">
                           <Border.Background>
                             <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
                               <GradientStop Color="#00000000" Offset="0" />

@@ -254,7 +254,7 @@
                               MaxWidth="920">
           <Border Classes="pagewrap" Background="{DynamicResource ReaderPageFillBrush}" ClipToBounds="True">
             <Panel>
-              <arc:Skeleton IsVisible="{CompiledBinding IsLoadingImage}" Lines="6" Margin="32" VerticalAlignment="Center" />
+              <arc:Skeleton IsVisible="{CompiledBinding IsLoadingImage}" Lines="6" Margin="32" VerticalAlignment="Center" IsAvatarVisible="True" />
               <Image Source="{CompiledBinding Image}" Stretch="Fill" Loaded="OnStripImageLoaded" />
               <arc:Button Classes="icon pageretry" Classes.show="{CompiledBinding LoadFailed}" Variant="Ghost"
                           HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,10,10,0"
@@ -312,7 +312,7 @@
       <Border Classes="pagewrap" CornerRadius="3" ClipToBounds="True" Background="{DynamicResource ReaderPageFillBrush}"
               BoxShadow="0 24 70 0 #33000000">
         <Panel>
-          <arc:Skeleton IsVisible="{CompiledBinding CurrentPage.IsLoadingImage}" Lines="6" Margin="32" VerticalAlignment="Center" />
+          <arc:Skeleton IsVisible="{CompiledBinding CurrentPage.IsLoadingImage}" Lines="6" Margin="32" VerticalAlignment="Center" IsAvatarVisible="True" />
           <Image Source="{CompiledBinding CurrentPage.Image}" Stretch="Fill" />
           <arc:Button Classes="icon pageretry" Classes.show="{CompiledBinding CurrentPage.LoadFailed}" Variant="Ghost"
                       HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,10,10,0"
@@ -338,7 +338,7 @@
         <Border Classes="pagewrap" CornerRadius="3" ClipToBounds="True" Background="{DynamicResource ReaderPageFillBrush}"
                 BoxShadow="0 20 60 0 #33000000">
           <Panel>
-            <arc:Skeleton IsVisible="{CompiledBinding CurrentPage.IsLoadingImage}" Lines="6" Margin="32" VerticalAlignment="Center" />
+            <arc:Skeleton IsVisible="{CompiledBinding CurrentPage.IsLoadingImage}" Lines="6" Margin="32" VerticalAlignment="Center" IsAvatarVisible="True" />
             <Image Source="{CompiledBinding CurrentPage.Image}" Stretch="Fill" />
           </Panel>
         </Border>
@@ -357,7 +357,7 @@
         <Border Classes="pagewrap" CornerRadius="3" ClipToBounds="True" Background="{DynamicResource ReaderPageFillBrush}"
                 BoxShadow="0 20 60 0 #33000000">
           <Panel>
-            <arc:Skeleton IsVisible="{CompiledBinding SpreadRight.IsLoadingImage}" Lines="6" Margin="32" VerticalAlignment="Center" />
+            <arc:Skeleton IsVisible="{CompiledBinding SpreadRight.IsLoadingImage}" Lines="6" Margin="32" VerticalAlignment="Center" IsAvatarVisible="True" />
             <Image Source="{CompiledBinding SpreadRight.Image}" Stretch="Fill" />
             <arc:Button Classes="icon pageretry" Classes.show="{CompiledBinding SpreadRight.LoadFailed}" Variant="Ghost"
                         HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,10,10,0"

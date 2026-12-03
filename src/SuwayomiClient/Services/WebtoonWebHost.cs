@@ -421,6 +421,23 @@ public sealed class WebtoonWebHost : IAsyncDisposable
         builder.Append(".pg .retry{position:absolute;inset:0;display:none;align-items:center;justify-content:center;}\n");
         builder.Append(".pg.failed .retry{display:flex;}\n");
         builder.Append(".pg.waiting .retry{display:flex;}\n");
+        // 骨架屏：与原生阅读器同一处（ReaderView.axaml 里的 arc:Skeleton Lines="6" IsAvatarVisible）
+        // 保持同样的样子—圆头像位 + 一列灰条：第一条略高略宽（16px / 48%），其后四条通栏 12px，
+        // 最后一条 72%，圆角 4、行距 12、两侧留 32，圆与第一条顶对齐。原生那组是静态的，这里也不做扫光。
+        builder.Append(".pg .sk{position:absolute;inset:0;display:flex;flex-direction:column;");
+        builder.Append("align-items:stretch;justify-content:center;padding:32px;box-sizing:border-box;pointer-events:none;");
+        builder.Append("background:var(--skBg);opacity:0;}\n");
+        builder.Append(".pg .sk .skr{display:flex;align-items:flex-start;width:100%;}\n");
+        builder.Append(".pg.loading .sk{animation:skShow 0.12s linear 0.1s forwards;}\n");
+        builder.Append(".pg:not(.loading) .sk,.pg.failed .sk{opacity:0;visibility:hidden;}\n");
+        builder.Append("@keyframes skShow{from{opacity:0}to{opacity:1}}\n");
+        // 原生那组骨架带 IsAvatarVisible：左边一个圆头像位，右边一列灰条，圆与第一条顶对齐。
+        builder.Append(".pg .sk .av{flex:none;width:44px;height:44px;border-radius:50%;background:var(--skLine);}\n");
+        builder.Append(".pg .sk .ln{flex:1;min-width:0;margin-left:20px;display:flex;flex-direction:column;}\n");
+        builder.Append(".pg .sk i{display:block;border-radius:4px;background:var(--skLine);margin-bottom:12px;}\n");
+        builder.Append(".pg .sk i:first-child{height:16px;width:48%;background:var(--skLineHi);}\n");
+        builder.Append(".pg .sk i:nth-child(2),.pg .sk i:nth-child(3),.pg .sk i:nth-child(4),.pg .sk i:nth-child(5){height:12px;width:100%;}\n");
+        builder.Append(".pg .sk i:nth-child(6){height:12px;width:72%;margin-bottom:0;}\n");
         // 翻译气泡层：气泡按归一化矩形绝对定位在页面上，观感对齐原生浮层（TranslationOverlay）。
         // 整层不吃鼠标，只有气泡本身可点：点一下在译文与原文之间来回切换。
         builder.Append(".pg .tr{position:absolute;inset:0;overflow:hidden;pointer-events:none;}\n");
@@ -548,14 +565,16 @@ public sealed class WebtoonWebHost : IAsyncDisposable
         builder.Append("--navHover:rgba(255,255,255,0.10);--navSep:rgba(255,255,255,0.12);");
         builder.Append("--pickBg:rgba(20,22,30,0.88);--pickBd:rgba(255,255,255,0.12);--pickFg:#e6e9f2;");
         builder.Append("--pickDim:#8b93a6;--pickHover:rgba(255,255,255,0.08);--pickCur:rgba(139,123,255,0.20);");
-        builder.Append("--pickInput:rgba(255,255,255,0.06);--pickNoBg:rgba(255,255,255,0.08);}\n");
+        builder.Append("--pickInput:rgba(255,255,255,0.06);--pickNoBg:rgba(255,255,255,0.08);");
+        builder.Append("--skBg:#0b0d13;--skLine:rgba(255,255,255,0.10);--skLineHi:rgba(255,255,255,0.13);}\n");
         builder.Append("body.light{--cell:rgba(27,32,48,0.13);--cellOn:rgba(59,66,88,0.70);");
         builder.Append("--cur:#6b5cff;--hov:#8b7bff;--grpBg:rgba(255,255,255,0.88);");
         builder.Append("--grpBd:rgba(20,24,38,0.10);--navFg:#2b3142;--navFgDim:#7b8398;");
         builder.Append("--navHover:rgba(20,24,38,0.07);--navSep:rgba(20,24,38,0.10);");
         builder.Append("--pickBg:rgba(255,255,255,0.93);--pickBd:rgba(20,24,38,0.12);--pickFg:#2b3142;");
         builder.Append("--pickDim:#7b8398;--pickHover:rgba(20,24,38,0.06);--pickCur:rgba(107,92,255,0.14);");
-        builder.Append("--pickInput:rgba(20,24,38,0.05);--pickNoBg:rgba(20,24,38,0.07);}\n");
+        builder.Append("--pickInput:rgba(20,24,38,0.05);--pickNoBg:rgba(20,24,38,0.07);");
+        builder.Append("--skBg:#ffffff;--skLine:#e9e9e9;--skLineHi:#ebebeb;}\n");
         // 章节选择弹层：网页是独立原生表面，原生浮层压不到它上面，网页模式下由页面自己画一份。
         // 整份章节清单与当前项由宿主调 window.__picker(json) 推来，点一条把原始索引送回宿主。
         builder.Append("#picker{position:fixed;inset:0;z-index:38;visibility:hidden;opacity:0;");
@@ -864,6 +883,22 @@ public sealed class WebtoonWebHost : IAsyncDisposable
     img.src = firstUrl;
     img.alt = '第 ' + (k + 1) + ' 页';
 
+    // 骨架屏：图还没到位时这一层铺满 shimmer（见 .pg .sk），与原生模式的
+    // arc:Skeleton 对齐。节点在 img 之后插入，所以画面、次层一定压在它上面。
+    var sk = document.createElement('div');
+    sk.className = 'sk';
+    var skRow = document.createElement('div');
+    skRow.className = 'skr';
+    var skAv = document.createElement('span');
+    skAv.className = 'av';
+    var skLn = document.createElement('div');
+    skLn.className = 'ln';
+    for (var s = 0; s < 6; s++) { skLn.appendChild(document.createElement('i')); }
+    skRow.appendChild(skAv);
+    skRow.appendChild(skLn);
+    sk.appendChild(skRow);
+    bootLoading();
+
     // 每一页的补试状态放在页节点上：节点被窗口裁掉时一起丢掉，重建时从零开始。
     // MAXTRY 是自动补试次数，之后每次重新滚回视口再补一次（见 armRevisit）。
     var MAXTRY = 3;
@@ -872,6 +907,11 @@ public sealed class WebtoonWebHost : IAsyncDisposable
 
     function load(v) {
       img.src = pageUrl(k, v);
+    }
+
+    function bootLoading() {
+      box.classList.remove('failed');
+      box.classList.add('loading');
     }
 
     // 失败要立刻看得见。以前是五次退避全跑完（约 11 秒）才挂按钮，上游要是卡住，
@@ -886,6 +926,7 @@ public sealed class WebtoonWebHost : IAsyncDisposable
 
     function markFailed() {
       box.classList.remove('waiting');
+      box.classList.remove('loading');
       box.classList.add('failed');
       button.textContent = '重新加载这一页';
       button.disabled = false;
@@ -909,6 +950,7 @@ public sealed class WebtoonWebHost : IAsyncDisposable
       box.__revisit = true;
       box.classList.remove('waiting');
       box.classList.remove('failed');
+      box.classList.remove('loading');
       button.textContent = '重新加载这一页';
       button.disabled = false;
       learnSize(k, img);
@@ -924,15 +966,16 @@ public sealed class WebtoonWebHost : IAsyncDisposable
     button.textContent = '重新加载这一页';
     button.addEventListener('click', function () {
       box.classList.remove('waiting');
-      box.classList.remove('failed');
       box.__tries = 0;
       box.__revisit = true;
+      bootLoading();
       load(true);
       send({ t: 'retry', i: k });
     });
     retry.appendChild(button);
 
     box.appendChild(img);
+    box.appendChild(sk);
     box.appendChild(retry);
     box.appendChild(makeTr(k));
     box.appendChild(makeShot(k));
@@ -947,6 +990,7 @@ public sealed class WebtoonWebHost : IAsyncDisposable
       if (!box || !box.classList || !box.classList.contains('failed')) { continue; }
       if (!box.__revisit) { continue; }
       box.__revisit = false;
+      box.classList.add('loading');
       var img = box.querySelector('img');
       if (img) { img.src = pageUrl(k, true); }
     }
