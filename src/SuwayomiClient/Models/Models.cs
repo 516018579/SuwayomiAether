@@ -55,7 +55,9 @@ public sealed partial class Manga : CommunityToolkit.Mvvm.ComponentModel.Observa
     public IReadOnlyList<string> Genre { get; init; } = [];
     public MangaStatus Status { get; init; }
     public string? ThumbnailUrl { get; init; }
-    public bool InLibrary { get; init; }
+    /// <summary>是否在书架里。服务端返回后本地仍可写：详情页/阅读器切换收藏时回写，各处界面立即跟手。</summary>
+    [CommunityToolkit.Mvvm.ComponentModel.ObservableProperty]
+    private bool _inLibrary;
     public int UnreadCount { get; init; }
     public int ChapterCount { get; init; }
     public long InLibraryAt { get; init; }

@@ -1,11 +1,13 @@
 using System;
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Linq;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Suwayomi.Client.Models;
 using Suwayomi.Client.Services;
+using TKCode.Arc;
 
 namespace Suwayomi.Client.ViewModels;
 
@@ -18,11 +20,29 @@ public partial class MangaDetailViewModel : ViewModelBase
     {
         _shell = shell;
         Manga = manga;
+        Manga.PropertyChanged += OnMangaPropertyChanged;
         _seedIndex = Math.Max(0, manga.Id - 1001);
         SourcePageUrl = manga.SourceUrl;
     }
 
     public Manga Manga { get; }
+
+    /// <summary>这一本是否在书架里。以 Manga.InLibrary 为准，切换后由它统一通知各处。</summary>
+    public bool IsInLibrary => Manga.InLibrary;
+
+    public string LibraryLabel => IsInLibrary ? "已收藏" : "收藏";
+
+    /// <summary>演示书库没有服务端可写，收藏按钮直接藏起来（和阅读器一致）。</summary>
+    public bool CanFavorite => !_shell.Settings.UseDemoLibrary;
+
+    private void OnMangaPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(Manga.InLibrary))
+        {
+            OnPropertyChanged(nameof(IsInLibrary));
+            OnPropertyChanged(nameof(LibraryLabel));
+        }
+    }
 
     public ObservableCollection<Chapter> Chapters { get; } = [];
 
@@ -208,20 +228,24 @@ public partial class MangaDetailViewModel : ViewModelBase
     [RelayCommand]
     private async Task ToggleLibraryAsync()
     {
-        if (_shell.Settings.UseDemoLibrary)
+        if (!CanFavorite)
         {
-            Error = "演示书库不支持修改收藏状态。";
             return;
         }
 
+        var next = !Manga.InLibrary;
         try
         {
             _shell.Api.Configure(_shell.Settings.ServerUrl, _shell.Settings.Username, _shell.Settings.Password);
-            await _shell.Api.SetMangaInLibraryAsync(Manga.Id, !Manga.InLibrary).ConfigureAwait(true);
+            await _shell.Api.SetMangaInLibraryAsync(Manga.Id, next).ConfigureAwait(true);
+            Manga.InLibrary = next;
+            ToastNotifier.Show(next ? "已加入书架" : "已移出书架");
+            // 书架列表里这本书的去留跟着变，返回书架时不用手动刷新。
+            _ = _shell.Library.LoadAsync(true);
         }
         catch (Exception ex)
         {
-            Error = ex.Message;
+            ToastNotifier.Show($"收藏失败：{ex.Message}", ToastKind.Error);
         }
     }
 

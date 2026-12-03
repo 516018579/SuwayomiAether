@@ -8,6 +8,10 @@
              x:DataType="vm:MangaDetailViewModel"
              x:CompileBindings="False">
 
+  <UserControl.Resources>
+    <StreamGeometry x:Key="FavHeart">M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z</StreamGeometry>
+  </UserControl.Resources>
+
   <UserControl.Styles>
     <!-- 已读过的章节淡化显示 -->
     <Style Selector="arc|Button.chsq.read">
@@ -108,10 +112,18 @@
                 <TextBlock Text="开始阅读" VerticalAlignment="Center" FontWeight="SemiBold" />
               </StackPanel>
             </arc:Button>
-            <arc:Button Variant="Secondary" Command="{CompiledBinding ToggleLibraryCommand}">
+            <arc:Button Variant="Secondary" Command="{CompiledBinding ToggleLibraryCommand}"
+                        Classes.fav="{CompiledBinding IsInLibrary}"
+                        IsVisible="{CompiledBinding CanFavorite}" ToolTip.Tip="{CompiledBinding LibraryLabel}">
               <StackPanel Orientation="Horizontal" Spacing="7">
-                <lucide:LucideIcon Kind="Heart" Size="15" />
-                <TextBlock Text="收藏" VerticalAlignment="Center" />
+                <!-- 未收藏：灰色描边心形；已收藏：实心粉红（用 IsVisible 切换，避免样式选择器失效） -->
+                <Path Data="{StaticResource FavHeart}" Width="15" Height="15" Stretch="Uniform"
+                      VerticalAlignment="Center" Fill="Transparent" Stroke="#8A8F98" StrokeThickness="1.6"
+                      IsVisible="{CompiledBinding !IsInLibrary}" />
+                <Path Data="{StaticResource FavHeart}" Width="15" Height="15" Stretch="Uniform"
+                      VerticalAlignment="Center" Fill="#FF5C8A" Stroke="#FF5C8A" StrokeThickness="1"
+                      IsVisible="{CompiledBinding IsInLibrary}" />
+                <TextBlock Text="{CompiledBinding LibraryLabel}" VerticalAlignment="Center" />
               </StackPanel>
             </arc:Button>
             <arc:Button Variant="Ghost" Command="{CompiledBinding RefreshChaptersCommand}">
