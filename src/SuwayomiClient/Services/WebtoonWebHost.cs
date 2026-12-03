@@ -382,10 +382,11 @@ public sealed class WebtoonWebHost : IAsyncDisposable
         builder.Append("#top,#bot{flex:none;width:100%;}\n");
         builder.Append("#view{flex:none;width:100%;max-width:920px;}\n");
         builder.Append(".pg{position:relative;width:100%;}\n");
-        // 宽度一律铺满（相邻页左右对齐）；缩放一律交给 contain，绝不拉伸画面：
-        // 图片解码前占位用的比例可能与真图不符，contain 只会在这不到一帧的时间里
-        // 少留一点边，fill 却会把整页压扁或抻长。learnSize 拿到 naturalWidth/Height
-        // 立刻把这一页的 aspect-ratio 改成真比例，之后容器比例=图比例，contain 恰好铺满。
+        // 宽度一律铺满（相邻页左右对齐）；缩放一律交给 contain，绝不拉伸画面。
+        // 占位比例写成「auto <seed>」：图片还没解码时按 seed 撑出预留高度（不抖动），
+        // 解码完成浏览器自己改用图片自身的比例，容器比例=图比例，contain 恰好铺满。
+        // 关键在 auto：不能只靠 learnSize 去改，回调晚到或漏掉的页会一直窄一条、
+        // 两侧留出底色（长条页 seed 0.695 对真比例 0.09，内容只有 1/8 宽）。
         builder.Append(".pg img{display:block;width:100%;height:auto;object-fit:contain;}\n");
         builder.Append(".pg.failed img{visibility:hidden;}\n");
         builder.Append(".pg .retry{position:absolute;inset:0;display:none;align-items:center;justify-content:center;}\n");
@@ -476,7 +477,7 @@ public sealed class WebtoonWebHost : IAsyncDisposable
         // 浮动控件会被整块盖住，看不见也点不到。所以这两样改由页面自己画，
         // 宿主只把页码、轨道格子与按钮可用状态推过来（window.__track）。
         builder.Append("#track{position:fixed;left:0;right:0;bottom:0;height:22px;z-index:20;");
-        builder.Append("display:flex;align-items:flex-end;padding:0 24px 10px;box-sizing:border-box;}\n");
+        builder.Append("display:flex;align-items:flex-end;gap:3px;padding:0 24px 10px;box-sizing:border-box;}\n");
         builder.Append("#track .c{flex:1 1 0;height:6px;min-width:1px;border-radius:2.5px;");
         builder.Append("background:var(--cell);transition:height 0.14s ease-out,background-color 0.12s;cursor:default;}\n");
         builder.Append("#track .c.on{background:var(--cellOn);}\n");
@@ -806,7 +807,8 @@ public sealed class WebtoonWebHost : IAsyncDisposable
 
     var img = document.createElement('img');
     img.loading = 'eager';
-    img.style.aspectRatio = String(ratio(k));
+    // auto 前缀：解码前按占位比例撑高度，解码后浏览器自己换成图片真比例铺满整列。
+    img.style.aspectRatio = 'auto ' + ratio(k);
     img.setAttribute('data-src', '/p/' + k + '?g=' + GEN);
     img.src = '/p/' + k + '?g=' + GEN;
     img.alt = '第 ' + (k + 1) + ' 页';
@@ -1419,7 +1421,9 @@ public sealed class WebtoonWebHost : IAsyncDisposable
       var oldH = heightOf(k);
       list[k].a = a;
       recompute();
-      img.style.aspectRatio = String(a);
+      // 铺满整列本身由 CSS 的「auto <占位比例>」负责（解码后浏览器自动用真比例），
+      // 这里只把比例同步给占位/占空块的高度计算，不需要再靠 JS 纠正宽度。
+      img.style.aspectRatio = 'auto ' + a;
       // 只有改动发生在视口上方（严格在视口顶部那一页之前）才需要补位置：
       // 顶部那一页自己变高变矮不影响它自己的起点。
       if (k < before) { rootEl.scrollTop = y + (heightOf(k) - oldH); }
@@ -1649,6 +1653,8 @@ public sealed class WebtoonWebHost : IAsyncDisposable
 
   function layoutTrack(n) {
     if (!trackEl) { return; }
+    // 格子间隔随页数自适应：页少时留得开一点，页多时收窄，免得格子被挤成一条连续的线。
+    trackEl.style.gap = (n > 0 && n > 160 ? 1.5 : n > 80 ? 2 : 3) + 'px';
     while (trackCells.length > n) { trackEl.removeChild(trackCells.pop()); }
     while (trackCells.length < n) {
       var cell = document.createElement('div');
@@ -1689,20 +1695,44 @@ public sealed class WebtoonWebHost : IAsyncDisposable
     paintTrack(window.__trackState);
   };
 
+  // 进度条格子的悬停提示：格子只有几像素宽，tooltip 只能另起一只 fixed 浮层，按悬停位置现算坐标。
+  function showTrackTip(cell, text) {
+    var tip = document.getElementById('pickTip');
+    if (!tip) { return; }
+    tip.textContent = text;
+    tip.classList.add('on');
+    var r = cell.getBoundingClientRect();
+    var w = tip.offsetWidth;
+    var h = tip.offsetHeight;
+    var x = r.left + r.width / 2 - w / 2;
+    x = Math.max(4, Math.min(innerWidth - w - 4, x));
+    tip.style.left = Math.round(x) + 'px';
+    tip.style.top = Math.round(Math.max(4, r.top - h - 6)) + 'px';
+  }
+
+  function hideTrackTip() {
+    var tip = document.getElementById('pickTip');
+    if (tip) { tip.classList.remove('on'); }
+  }
+
   if (trackEl) {
     trackEl.addEventListener('pointerover', function (ev) {
       var cell = ev.target && ev.target.classList && ev.target.classList.contains('c') ? ev.target : null;
       if (!cell) { return; }
       cell.classList.add('hov');
+      // 只在格子上浮出页码提示；右下角的页码表示「现在读到第几页」，不随悬停改变。
       var i = Number(cell.getAttribute('data-i'));
-      if (navCurEl) { navCurEl.textContent = String(i + 1); }
+      var n = (window.__trackState && (window.__trackState.n | 0)) || 0;
+      showTrackTip(cell, n > 0 ? ('第 ' + (i + 1) + ' / ' + n + ' 页') : ('第 ' + (i + 1) + ' 页'));
     });
     trackEl.addEventListener('pointerout', function (ev) {
       var cell = ev.target && ev.target.classList && ev.target.classList.contains('c') ? ev.target : null;
       if (!cell) { return; }
+      // 只在格子之间移动时清掉高亮，提示本身等整条轨道离开再收，
+      // 否则相邻格子之间会闪一下。
       cell.classList.remove('hov');
-      if (navCurEl && window.__trackState) { navCurEl.textContent = String((window.__trackState.i | 0) + 1); }
     });
+    trackEl.addEventListener('pointerleave', hideTrackTip);
     trackEl.addEventListener('click', function (ev) {
       var cell = ev.target && ev.target.classList && ev.target.classList.contains('c') ? ev.target : null;
       if (!cell) { return; }
