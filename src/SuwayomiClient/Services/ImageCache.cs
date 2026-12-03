@@ -736,7 +736,15 @@ public static class ImageCache
         {
             if (File.Exists(file))
             {
-                return await File.ReadAllBytesAsync(file, ct).ConfigureAwait(false);
+                var cached = await File.ReadAllBytesAsync(file, ct).ConfigureAwait(false);
+                // 缓存里的字节先过一眼：源站出错时常常回一个 200 的错误页，这类内容一旦落盘，
+                // 之后每次打开都拿到同一份坏文件，只有带 r= 的重试才会把它清掉。
+                if (LooksLikeImage(cached))
+                {
+                    return cached;
+                }
+
+                TryDelete(file);
             }
         }
         catch
@@ -745,7 +753,7 @@ public static class ImageCache
         }
 
         var data = await DownloadBytesAsync(source, ct).ConfigureAwait(false);
-        if (data.Length == 0)
+        if (!LooksLikeImage(data))
         {
             return null;
         }
@@ -761,6 +769,33 @@ public static class ImageCache
         }
 
         return data;
+    }
+
+    /// <summary>
+    /// 很便宜的一次体检：只判断「这堆字节像不像图片」。源站 200 回来的 HTML/JSON 错误页
+    /// 一旦进了磁盘缓存，之后每次打开都解不出来；认不出的二进制仍然放行，免得把少见格式误杀。
+    /// </summary>
+    private static bool LooksLikeImage(byte[] bytes)
+    {
+        if (bytes.Length < 12)
+        {
+            return false;
+        }
+
+        var i = bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF ? 3 : 0;
+        while (i < bytes.Length
+            && (bytes[i] == (byte)' ' || bytes[i] == (byte)'\r' || bytes[i] == (byte)'\n' || bytes[i] == (byte)'\t'))
+        {
+            i++;
+        }
+
+        if (i >= bytes.Length)
+        {
+            return false;
+        }
+
+        var first = bytes[i];
+        return first != (byte)'<' && first != (byte)'{' && first != (byte)'[';
     }
 
     /// <summary>丢掉某一页的磁盘缓存，网页里的「重试」按钮据此重新下载。</summary>

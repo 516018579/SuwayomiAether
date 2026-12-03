@@ -88,7 +88,6 @@ public sealed class WebtoonWebHost : IAsyncDisposable
 
     /// <summary>根地址，带结尾斜杠，后面可以接 <c>#p=索引</c> 直接定位到某一页。</summary>
     public string BaseUrl => $"http://127.0.0.1:{_port}/";
-
     /// <summary>换一份文档（切章、重新取图之后调用）。下一次请求就会用新的页面列表。</summary>
     public void SetDocument(WebtoonWebDocument document)
     {
@@ -306,7 +305,26 @@ public sealed class WebtoonWebHost : IAsyncDisposable
                     ImageCache.InvalidateCache(page.Source);
                 }
 
-                var bytes = await ImageCache.ReadCachedBytesAsync(page.Source, ct).ConfigureAwait(false);
+                // 这条连接不能无限期吊着浏览器：上游一直不响应时，<img> 既不会触发 error
+                // 也没有自己的超时，读者只能对着一片空白等满 HttpClient 的 45 秒。
+                // 这里给一个更短的期限，超时或抛错都当作「这一页取不到」，回 502 让网页的
+                // 重试状态按时出现。
+                byte[]? bytes = null;
+                try
+                {
+                    bytes = await ImageCache.ReadCachedBytesAsync(page.Source, ct)
+                        .WaitAsync(TimeSpan.FromSeconds(12), ct)
+                        .ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception)
+                {
+                    // 网络失败、超时、坏字节都走下面统一回 502 的分支。
+                }
+
                 if (bytes is null || bytes.Length == 0)
                 {
                     await WriteResponseAsync(stream, 502, "Bad Gateway", "text/plain", Array.Empty<byte>(), "no-store", ct)
@@ -391,6 +409,7 @@ public sealed class WebtoonWebHost : IAsyncDisposable
         builder.Append(".pg.failed img{visibility:hidden;}\n");
         builder.Append(".pg .retry{position:absolute;inset:0;display:none;align-items:center;justify-content:center;}\n");
         builder.Append(".pg.failed .retry{display:flex;}\n");
+        builder.Append(".pg.waiting .retry{display:flex;}\n");
         // 翻译气泡层：气泡按归一化矩形绝对定位在页面上，观感对齐原生浮层（TranslationOverlay）。
         // 整层不吃鼠标，只有气泡本身可点：点一下在译文与原文之间来回切换。
         builder.Append(".pg .tr{position:absolute;inset:0;overflow:hidden;pointer-events:none;}\n");
@@ -466,6 +485,8 @@ public sealed class WebtoonWebHost : IAsyncDisposable
         builder.Append("border:1px solid rgba(255,255,255,0.25);background:rgba(0,0,0,0.55);color:#f2f2f2;");
         builder.Append("font:500 13px/1 -apple-system,\"Segoe UI\",\"Microsoft YaHei\",sans-serif;cursor:pointer;}\n");
         builder.Append(".pg .retry button:hover{background:rgba(0,0,0,0.72);}\n");
+        builder.Append(".pg .retry button[disabled]{opacity:0.72;cursor:default;}\n");
+        builder.Append(".pg .retry button[disabled]:hover{background:rgba(0,0,0,0.55);}\n");
         // 滚动条跟 Arc 的胶囊滑块对齐：细、半透明、无轨道底色，浅色深色底都能看清。
         builder.Append("::-webkit-scrollbar{width:6px;height:6px;}\n");
         builder.Append("::-webkit-scrollbar-track{background:transparent;}\n");
@@ -800,6 +821,13 @@ public sealed class WebtoonWebHost : IAsyncDisposable
     return Math.min(ans, list.length - 1);
   }
 
+  // 取图地址：n 每次请求都换一个，浏览器就不会把上一次的响应（包括一次 200 但其实不是
+  // 图片的坏字节）留给下一次；r 只有「重试」时才带，宿主看到它才作废磁盘缓存重新下载。
+  var urlSeq = 0;
+  function pageUrl(k, force) {
+    return '/p/' + k + '?g=' + GEN + '&n=' + (++urlSeq) + (force ? '&r=' + Date.now() : '');
+  }
+
   function makePage(k) {
     var box = document.createElement('div');
     box.className = 'pg';
@@ -809,49 +837,58 @@ public sealed class WebtoonWebHost : IAsyncDisposable
     img.loading = 'eager';
     // auto 前缀：解码前按占位比例撑高度，解码后浏览器自己换成图片真比例铺满整列。
     img.style.aspectRatio = 'auto ' + ratio(k);
-    img.setAttribute('data-src', '/p/' + k + '?g=' + GEN);
-    img.src = '/p/' + k + '?g=' + GEN;
+    var firstUrl = pageUrl(k);
+    img.setAttribute('data-src', firstUrl);
+    img.src = firstUrl;
     img.alt = '第 ' + (k + 1) + ' 页';
 
     // 每一页的补试状态放在页节点上：节点被窗口裁掉时一起丢掉，重建时从零开始。
-    // MAXTRY 是「默认重试 5 次」，之后每次重新滚回视口再补一次（见 armRevisit）。
-    // 首屏是十几张图一起发出去的，源站偶发的拒绝/超时最密，次数和间隔都要留够，
-    // 否则一进界面就会满屏「重新加载这一页」，而滚动一下又全都好了。
-    var MAXTRY = 5;
+    // MAXTRY 是自动补试次数，之后每次重新滚回视口再补一次（见 armRevisit）。
+    var MAXTRY = 3;
     box.__tries = 0;
     box.__revisit = true;
 
     function load(v) {
-      img.src = '/p/' + k + '?g=' + GEN + (v ? '&r=' + Date.now() : '');
+      img.src = pageUrl(k, v);
     }
 
-    function fail() {
-      // 次数用尽也别立刻挂出重试按钮：刚进入时整批图片在抢带宽，晚一拍补上的
-      // 概率还不低。这段延迟里图片自己好了（load 会清掉 __tries），按钮就不出现。
-      setTimeout(function () {
-        if (box.__tries >= MAXTRY) {
-          box.classList.add('failed');
-          send({ t: 'fail', i: k });
-        }
-      }, 1400);
+    // 失败要立刻看得见。以前是五次退避全跑完（约 11 秒）才挂按钮，上游要是卡住，
+    // 宿主那边还要再等满 45 秒超时，读者面对的就是一片空白，会以为「没有重试按钮」。
+    // 现在第一张图报错就挂出「正在重试…」（点不动），补试几次仍不成就换成可点的
+    // 「重新加载这一页」；这中间只要 load 过一次，两个状态都会被清掉。
+    function markWaiting() {
+      box.classList.add('waiting');
+      button.textContent = '正在重试…';
+      button.disabled = true;
+    }
+
+    function markFailed() {
+      box.classList.remove('waiting');
+      box.classList.add('failed');
+      button.textContent = '重新加载这一页';
+      button.disabled = false;
+      send({ t: 'fail', i: k });
     }
 
     img.addEventListener('error', function () {
       if (box.__tries < MAXTRY) {
-        // 自动补试：读者看到的是「还在加载」，不是「坏了，得我自己点一下」。
-        // 退避与宿主侧一致（300/800/1600/2800/4000ms），偶发的 5xx 往往一两秒就过去了。
-        var wait = [300, 800, 1600, 2800, 4000][Math.min(box.__tries, 4)];
+        // 自动补试：读者看到的是「正在重试」，不是「坏了，得我自己点一下」。
+        var wait = [400, 1200, 2400][Math.min(box.__tries, 2)];
         box.__tries++;
+        markWaiting();
         setTimeout(function () { load(true); }, wait);
         return;
       }
-      fail();
+      markFailed();
     });
 
     img.addEventListener('load', function () {
       box.__tries = 0;
       box.__revisit = true;
+      box.classList.remove('waiting');
       box.classList.remove('failed');
+      button.textContent = '重新加载这一页';
+      button.disabled = false;
       learnSize(k, img);
       // 补试成功之后要把宿主的失败标记撤掉：否则重试按钮和底部轨道会一直挂着
       // 「这一页坏了」，而画面上其实已经好了。
@@ -864,6 +901,7 @@ public sealed class WebtoonWebHost : IAsyncDisposable
     button.type = 'button';
     button.textContent = '重新加载这一页';
     button.addEventListener('click', function () {
+      box.classList.remove('waiting');
       box.classList.remove('failed');
       box.__tries = 0;
       box.__revisit = true;
@@ -888,7 +926,7 @@ public sealed class WebtoonWebHost : IAsyncDisposable
       if (!box.__revisit) { continue; }
       box.__revisit = false;
       var img = box.querySelector('img');
-      if (img) { img.src = '/p/' + k + '?g=' + GEN + '&r=' + Date.now(); }
+      if (img) { img.src = pageUrl(k, true); }
     }
   }
 
