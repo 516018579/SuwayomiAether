@@ -445,7 +445,7 @@ public static class SuperResolution
                 TileSize = 512,
                 TileOverlap = 32,
             });
-            Debug.WriteLine($"[sr] loaded {name} in {sw.ElapsedMilliseconds}ms");
+            Debug.WriteLine($"[sr] loaded {name} in {sw.ElapsedMilliseconds}ms backend={upscaler.Backend} {upscaler.DeviceName}");
             return upscaler;
         }
         catch (Exception ex)
