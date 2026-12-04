@@ -763,6 +763,87 @@ builder.Append("transform:translateX(-50%);white-space:nowrap;}\n");
         builder.Append("<div class=\"sep\"></div>");
         builder.Append("<button class=\"m danger\" type=\"button\" data-tier=\"off\"><svg class=\"ck\" viewBox=\"0 0 24 24\"><path d=\"m20 6-11 11-5-5\"/></svg>关闭超分</button>");
         builder.Append("</div></div></div></div>\n");
+        // 章节选择弹层的空壳：清单和当前项由宿主推来，脚本按数据填内容。
+        builder.Append("<div id=\"picker\"><div class=\"veil\"></div><div class=\"sheet\">");
+        builder.Append("<div class=\"hd\"><div class=\"tt\"><div class=\"t1\">选择章节</div>");
+        builder.Append("<div class=\"t2\" id=\"pickSum\"></div></div>");
+        builder.Append("<button class=\"x\" id=\"pickMode\" type=\"button\" data-tip=\"切换方块 / 列表\">");
+        builder.Append("<svg class=\"m-list\" viewBox=\"0 0 24 24\"><path d=\"M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01\"/></svg>");
+        builder.Append("<svg class=\"m-grid\" viewBox=\"0 0 24 24\"><rect width=\"7\" height=\"7\" x=\"3\" y=\"3\" rx=\"1\"/>");
+        builder.Append("<rect width=\"7\" height=\"7\" x=\"14\" y=\"3\" rx=\"1\"/><rect width=\"7\" height=\"7\" x=\"14\" y=\"14\" rx=\"1\"/>");
+        builder.Append("<rect width=\"7\" height=\"7\" x=\"3\" y=\"14\" rx=\"1\"/></svg></button>");
+        builder.Append("<button class=\"x\" id=\"pickClose\" type=\"button\" data-tip=\"关闭（Esc）\">");
+        builder.Append("<svg viewBox=\"0 0 24 24\"><path d=\"M18 6 6 18M6 6l12 12\"/></svg></button></div>");
+        builder.Append("<div class=\"sr\"><input id=\"pickSearch\" type=\"search\" ");
+        builder.Append("placeholder=\"搜索章节…\" autocomplete=\"off\"></div>");
+        builder.Append("<div class=\"ls\" id=\"pickList\"></div></div></div>\n");
+        builder.Append("<div id=\"pickTip\"></div>\n");
+        // 状态胶囊的初始内容直接写进 HTML：翻译可能在上一次导航就已经开始了，
+        // 重新排版时不能让它先白一下再出现。
+        var status = _statusText;
+        builder.Append("<div id=\"status\"");
+        if (!string.IsNullOrEmpty(status))
+        {
+            builder.Append(" class=\"on\"");
+        }
+
+        builder.Append("><div class=\"sp\"");
+        if (!_statusSpinner)
+        {
+            builder.Append(" style=\"display:none\"");
+        }
+
+        builder.Append("></div><span class=\"tx\">").Append(System.Net.WebUtility.HtmlEncode(status)).Append("</span>");
+        // 翻译中才显示「停止」：整话翻译时读者能自己掐掉。
+        builder.Append("<button class=\"stop\" type=\"button\" title=\"停止翻译\"");
+        if (!_statusSpinner)
+        {
+            builder.Append(" style=\"display:none\"");
+        }
+
+        builder.Append(">停止</button></div>\n");
+
+        // 结果提示的空壳：文本由宿主调 __toast 填，几秒后自己收起。
+        builder.Append("<div id=\"toast\"></div>\n");
+
+        // 气泡右键菜单的承载层：菜单与它的子菜单各一块，位置由脚本按指针坐标给出。
+        builder.Append("<div id=\"menu\"></div>\n<div id=\"menusub\"></div>\n");
+
+        // 截图翻译的框选蒙版：平时 display:none，按下「截图翻译」时由宿主叫出来。
+        builder.Append("<div id=\"shotmask\"><div class=\"hint\">拖动框选要翻译的区域 · 右键或 Esc 取消</div>");
+        builder.Append("<div class=\"box\"></div></div>\n");
+
+        // 重译子菜单列的是原文语言（不是译文语言），与设置页共用同一份清单。
+        builder.Append("<script>window.__slangs=")
+            .Append(JsonText.Serialize(Models.AiSettings.RetranslateSourceLanguages))
+            .Append(";</script>\n");
+
+        // 「重新翻译 → 用其他模型重译」的候选清单：与语言清单一起进页面，动作回宿主再解析。
+        builder.Append("<script>window.__models=[");
+        for (var i = 0; i < _modelChoices.Count; i++)
+        {
+            if (i > 0)
+            {
+                builder.Append(',');
+            }
+
+            var choice = _modelChoices[i];
+            builder.Append("{\"id\":").Append(JsonText.Str(choice.Id))
+                .Append(",\"name\":").Append(JsonText.Str(choice.Name))
+                .Append('}');
+        }
+
+        builder.Append("];window.__actmodel=")
+            .Append(JsonText.Str(_activeModelId))
+            .Append(";</script>\n");
+
+        // 翻译层开关与外观：三层开关跟原生浮层一一对应，首次排版就按当前设置画。
+        builder.Append("<script>window.__trOn=").Append(_translationVisible ? "true" : "false")
+            .Append(";window.__trOrig=").Append(_translationOriginal ? "true" : "false")
+            .Append(";window.__trOpacity=").Append(Num(_translationOpacity))
+            .Append(";window.__trScale=").Append(Num(_translationScale))
+            .Append(";</script>\n");
+
         // 文档代号：换章即变，图片地址带上它就不会命中上一话的浏览器缓存。
         builder.Append("<script>window.__gen=").Append(_generation).Append(";</script>\n");
 
@@ -785,6 +866,34 @@ builder.Append("transform:translateX(-50%);white-space:nowrap;}\n");
         builder.Append("<script>window.__imgWSeed=")
             .Append(_imageWidthPercent.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture))
             .Append(";</script>\n");
+
+        // 底部进度条与右下角按钮组的种子状态：页码、总页数、缓存标记、导航可用性。
+        // 脚本末尾会取走这份种子画第一次，之后宿主用 window.__track(...) 覆盖式更新。
+        builder.Append("<script>window.__trackSeed={\"d\":").Append(_dark ? "true" : "false")
+            .Append(",\"i\":").Append(Math.Max(0, _trackIndex))
+            .Append(",\"n\":").Append(Math.Max(0, _trackCount))
+            .Append(",\"p\":").Append(_trackCanPrev ? "true" : "false")
+            .Append(",\"x\":").Append(_trackCanNext ? "true" : "false")
+            .Append(",\"c\":[");
+        var seedCached = _trackCached;
+        for (var i = 0; i < seedCached.Count; i++)
+        {
+            if (i > 0)
+            {
+                builder.Append(',');
+            }
+
+            builder.Append(seedCached[i] ? '1' : '0');
+        }
+
+        builder.Append("]};</script>\n");
+
+        // 收藏按钮的种子状态：脚本取走后先画一次，之后宿主用 window.__fav(...) 更新。
+        builder.Append("<script>window.__favSeed={on:").Append(_favoriteOn ? "true" : "false")
+            .Append(",can:").Append(_favoriteVisible ? "true" : "false").Append("};</script>\n");
+        // 超分下拉的种子状态：一进来就按开关/挡位画按钮上的字与菜单选中项。
+        builder.Append("<script>window.__srSeed={on:").Append(_superResolution ? "true" : "false")
+            .Append(",tier:'").Append(_superResolutionTier).Append("'};</script>\n");
 
         // 气泡表同样先交给脚本：网页要重建节点（滚出去再滚回来）时从这里取。
         var table = _translations;
