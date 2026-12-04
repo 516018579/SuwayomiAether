@@ -255,7 +255,7 @@
           <Border Classes="pagewrap" Background="{DynamicResource ReaderPageFillBrush}" ClipToBounds="True">
             <Panel>
               <arc:Skeleton IsVisible="{CompiledBinding IsLoadingImage}" Lines="6" Margin="32" VerticalAlignment="Center" IsAvatarVisible="True" />
-              <Image Source="{CompiledBinding Image}" Stretch="Fill" Loaded="OnStripImageLoaded" />
+              <Image Source="{CompiledBinding DisplayImage}" Stretch="Fill" Loaded="OnStripImageLoaded" />
               <arc:Button Classes="icon pageretry" Classes.show="{CompiledBinding LoadFailed}" Variant="Ghost"
                           HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,10,10,0"
                           Command="{CompiledBinding RetryImageCommand}"
@@ -313,7 +313,7 @@
               BoxShadow="0 24 70 0 #33000000">
         <Panel>
           <arc:Skeleton IsVisible="{CompiledBinding CurrentPage.IsLoadingImage}" Lines="6" Margin="32" VerticalAlignment="Center" IsAvatarVisible="True" />
-          <Image Source="{CompiledBinding CurrentPage.Image}" Stretch="Fill" />
+          <Image Source="{CompiledBinding CurrentPage.DisplayImage}" Stretch="Fill" />
           <arc:Button Classes="icon pageretry" Classes.show="{CompiledBinding CurrentPage.LoadFailed}" Variant="Ghost"
                       HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,10,10,0"
                       Command="{CompiledBinding CurrentPage.RetryImageCommand}"
@@ -339,7 +339,7 @@
                 BoxShadow="0 20 60 0 #33000000">
           <Panel>
             <arc:Skeleton IsVisible="{CompiledBinding CurrentPage.IsLoadingImage}" Lines="6" Margin="32" VerticalAlignment="Center" IsAvatarVisible="True" />
-            <Image Source="{CompiledBinding CurrentPage.Image}" Stretch="Fill" />
+            <Image Source="{CompiledBinding CurrentPage.DisplayImage}" Stretch="Fill" />
           </Panel>
         </Border>
         <controls:TranslationOverlay Translation="{CompiledBinding CurrentTranslation}"
@@ -358,7 +358,7 @@
                 BoxShadow="0 20 60 0 #33000000">
           <Panel>
             <arc:Skeleton IsVisible="{CompiledBinding SpreadRight.IsLoadingImage}" Lines="6" Margin="32" VerticalAlignment="Center" IsAvatarVisible="True" />
-            <Image Source="{CompiledBinding SpreadRight.Image}" Stretch="Fill" />
+            <Image Source="{CompiledBinding SpreadRight.DisplayImage}" Stretch="Fill" />
             <arc:Button Classes="icon pageretry" Classes.show="{CompiledBinding SpreadRight.LoadFailed}" Variant="Ghost"
                         HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,10,10,0"
                         Command="{CompiledBinding SpreadRight.RetryImageCommand}"
@@ -533,7 +533,11 @@
     <!-- ===================================================== 章节导航（常驻，右下角浮动按钮组）
          网页渲染时这一组由网页自己画（它必须画在 WebView 里，否则被整块盖住）。 -->
     <StackPanel x:Name="ChapterNav" VerticalAlignment="Bottom" HorizontalAlignment="Right"
-                Margin="0,0,22,44" Spacing="8" IsVisible="{CompiledBinding !IsWebStrip}">
+                Margin="0,0,22,80" Spacing="8" IsVisible="{CompiledBinding !IsWebStrip}">
+      <StackPanel.Resources>
+        <!-- 超分用一颗干净的 4 芒星：Arc 自带的 Sparkles 图标左下角带一个小圆圈，悬停时很像个黑点。 -->
+        <StreamGeometry x:Key="SuperResolutionIconGeometry">M12 2.2 L14.3 9.7 L21.8 12 L14.3 14.3 L12 21.8 L9.7 14.3 L2.2 12 L9.7 9.7 Z</StreamGeometry>
+      </StackPanel.Resources>
    
        <arc:FloatingButtonGroup Label="页码" Orientation="Vertical" Variant="Floating" Width="40"
                                    Size="Small" IsIconOnly="True" HorizontalAlignment="Center">
@@ -569,6 +573,38 @@
                                      Command="{CompiledBinding NextChapterCommand}"
                                      IsEnabled="{CompiledBinding CanGoNextChapter}" />
       </arc:FloatingButtonGroup>
+
+      <!-- 超分挡位：常驻一颗图标按钮，鼠标悬浮就展开「关闭 / 自动 / 均衡 / 低分」。
+           当前挡位写在悬停提示里（SuperResolutionMenuLabel），菜单里用 Radio 标出选中项。 -->
+      <arc:DropdownMenu x:Name="SuperResolutionMenu" Side="Left" Alignment="End" HorizontalAlignment="Right">
+        <arc:DropdownMenu.Trigger>
+          <arc:FloatingButtonGroup Orientation="Vertical" Variant="Floating" Size="Small"
+                                   Width="40" HorizontalAlignment="Right"
+                                   IsIconOnly="True" TooltipPlacement="Bottom">
+            <!-- 提示文字用 Arc 自带的 tooltip（Label），位置钉在按钮下方。 -->
+            <arc:FloatingButtonGroupItem x:Name="SuperResolutionIconItem"
+                                         Label="{CompiledBinding SuperResolutionMenuLabel}"
+                                         Icon="{StaticResource SuperResolutionIconGeometry}" />
+          </arc:FloatingButtonGroup>
+        </arc:DropdownMenu.Trigger>
+
+        <arc:MenuEntry Header="自动（按图片宽度选模型）" ToggleType="Radio" GroupName="sr"
+                       IsChecked="{CompiledBinding IsSuperResolutionAuto, Mode=OneWay}"
+                       Command="{CompiledBinding UseSuperResolutionCommand}" CommandParameter="auto" />
+        <arc:MenuEntry Header="均衡（HD 模型，约 5 秒/一页）" ToggleType="Radio" GroupName="sr"
+                       IsChecked="{CompiledBinding IsSuperResolutionBalanced, Mode=OneWay}"
+                       Command="{CompiledBinding UseSuperResolutionCommand}" CommandParameter="balanced" />
+        <arc:MenuEntry Header="低分（SD 模型，更快）" ToggleType="Radio" GroupName="sr"
+                       IsChecked="{CompiledBinding IsSuperResolutionLow, Mode=OneWay}"
+                       Command="{CompiledBinding UseSuperResolutionCommand}" CommandParameter="low" />
+
+        <!-- 关闭单独成组，用危险色，避免和挡位混在一起误点。 -->
+        <arc:MenuEntry Header="关闭超分" ToggleType="Radio" GroupName="sr"
+                       HasSeparatorBefore="True" IsDestructive="True"
+                       IsChecked="{CompiledBinding IsSuperResolutionOff, Mode=OneWay}"
+                       Command="{CompiledBinding UseSuperResolutionCommand}" CommandParameter="off" />
+      </arc:DropdownMenu>
+
     </StackPanel>
 
     <!-- ============================================ 截图翻译

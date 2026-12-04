@@ -30,6 +30,11 @@ public partial class ReaderView : UserControl
 
     /// <summary>最后一次状态变化三秒后隐藏底部的提示胶囊。</summary>
     private readonly DispatcherTimer _noticeTimer;
+    /// <summary>鼠标离开超分按钮后稍等再收菜单，给指针挪进弹出层留时间。</summary>
+    private readonly DispatcherTimer _srMenuCloseTimer;
+    private readonly DispatcherTimer _srMenuOpenTimer;
+    private bool _srMenuContentHover;
+    private readonly DispatcherTimer _srHoverPollTimer;
     private ReaderViewModel? _vm;
     private DateTime _scrollIdleUntil = DateTime.MinValue;
     private bool _extendingStrip;
@@ -289,7 +294,39 @@ public partial class ReaderView : UserControl
         _idleTimer = new DispatcherTimer(TimeSpan.FromSeconds(2.6), DispatcherPriority.Background, OnIdle);
         _stripWindowTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(120), DispatcherPriority.Background, OnStripWindowSettled);
         _noticeTimer = new DispatcherTimer(TimeSpan.FromSeconds(3), DispatcherPriority.Background, OnNoticeTimeout);
-        _stripSyncTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(380), DispatcherPriority.Background, OnStripSyncSettled);
+        _stripSyncTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(650), DispatcherPriority.Background, OnStripSyncSettled);
+        _srMenuOpenTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(500), DispatcherPriority.Background, (sender, _) =>
+        {
+            if (sender is DispatcherTimer openTimer)
+            {
+                openTimer.Stop();
+            }
+
+
+            if (SuperResolutionMenu is { IsOpen: false } hoveredMenu)
+            {
+                hoveredMenu.Open(false);
+            }
+        });
+        _srMenuCloseTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(260), DispatcherPriority.Background, (sender, _) =>
+        {
+            if (sender is DispatcherTimer timer)
+            {
+                timer.Stop();
+            }
+
+            SuperResolutionMenu?.Close();
+        });
+        if (SuperResolutionMenu is { } srMenu)
+        {
+            srMenu.Opened += OnSuperResolutionMenuOpened;
+            srMenu.Closed += OnSuperResolutionMenuClosed;
+
+        }
+
+        // 菜单是独立弹出层：它开着时主窗口收不到 PointerMoved，靠事件挂不住的悬停改用定时轮询。
+        _srHoverPollTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(120), DispatcherPriority.Background, OnSuperResolutionHoverPoll);
+        _srHoverPollTimer.Start();
         Track.PageClicked += OnTrackPageClicked;
 
         // 明暗切换时网页里那颗自绘进度条与按钮组要换配色（两套 CSS 变量在 body 的类上）。
@@ -340,7 +377,11 @@ public partial class ReaderView : UserControl
             _idleTimer.Stop();
             _noticeTimer.Stop();
             _stripSyncTimer.Stop();
-            ToastNotifier.WebSink = null;
+            // 只清自己挂上去的通道：新阅读界面可能已经先挂上了，晚到的卸载不该把它清掉。
+            if (ToastNotifier.WebSink == OnWebToastSink)
+            {
+                ToastNotifier.WebSink = null;
+            }
             ReleaseWebTrackCells();
             _ = StopWebStripAsync();
             var leaving = Vm;
@@ -688,6 +729,53 @@ public partial class ReaderView : UserControl
             // 进度条与按钮组的种子必须在 SetDocument 之前写好：文档 HTML 里的
             // window.__trackSeed 是生成那一刻取值的，晚于 SetDocument 再 SetTrack 只改到
             // 宿主字段，网页拿到的仍是 0 页、0 个格子的空种子（进度条空白、页码 0 / 0）。
+            // 文档打开的位置先定下来：轨道种子必须和它对齐，否则换话重建条带时
+            // 会拿上一话的页码去播种，底部高亮就停在新一话的半途。
+            var stripIndex = vm.StripIndexForChapterPage(vm.ActivePageIndex);
+            var index = Math.Clamp(
+                desired ?? (stripIndex >= 0 ? stripIndex : vm.ActivePageIndex),
+                0,
+                Math.Max(0, pages.Count - 1));
+            // 正在滚动时追加/重建条带，条带里可能同时躺着两话：截图这一刻的活跃页还停在
+            // 上一话，按它算出来的文档页码会让新一话从上一话的页码处打开（底部进度条就
+            // 「从当前页继续往下」）。轨道所属的那一话才是当前章节，以它为准重新定位。
+            var trackChapter = vm.TrackPages.Count > 0 && vm.TrackPages[0] is StripPage trackFirst
+                ? trackFirst.ChapterIndex
+                : -1;
+            if (trackChapter >= 0 && index < vm.Strip.Count)
+            {
+                if (vm.Strip[index].ChapterIndex != trackChapter)
+                {
+                    for (var pageIndex = 0; pageIndex < vm.Strip.Count; pageIndex++)
+                    {
+                        if (vm.Strip[pageIndex].ChapterIndex == trackChapter)
+                        {
+                            index = pageIndex;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            var openPage = index < vm.Strip.Count ? vm.Strip[index] : null;
+            var seedTrackIndex = openPage is null ? vm.TrackIndex : -1;
+            if (openPage is not null)
+            {
+                for (var cellIndex = 0; cellIndex < vm.TrackPages.Count; cellIndex++)
+                {
+                    if (ReferenceEquals(vm.TrackPages[cellIndex], openPage))
+                    {
+                        seedTrackIndex = cellIndex;
+                        break;
+                    }
+                }
+
+                if (seedTrackIndex < 0)
+                {
+                    seedTrackIndex = 0;
+                }
+            }
+
             var seedCells = vm.TrackPages;
             var seedCached = new bool[seedCells.Count];
             for (var seedIndex = 0; seedIndex < seedCells.Count; seedIndex++)
@@ -697,12 +785,14 @@ public partial class ReaderView : UserControl
 
             _webHost.SetTrack(
                 ActualThemeVariant != Avalonia.Styling.ThemeVariant.Light,
-                vm.TrackIndex,
+                seedTrackIndex,
                 seedCells.Count,
                 seedCached,
                 vm.CanGoPrevChapter,
                 vm.CanGoNextChapter);
 
+            // 网页文档一换就把提示通道重新挂一次：旧阅读界面的卸载可能晚于这里发生。
+            ToastNotifier.WebSink = OnWebToastSink;
             _webHost.SetModelChoices(vm.ModelChoices, vm.ActiveModelId);
             _webHost.SetDocument(new WebtoonWebDocument(pages, ReaderStageColor()));
 
@@ -711,6 +801,7 @@ public partial class ReaderView : UserControl
             _webHost.SetTranslationOptions(vm.ShowOverlay, vm.ShowOriginal, vm.Ai.BubbleOpacity, vm.Ai.FontScale);
             _webHost.SetStatus(vm is { ShowNotice: true } ? vm.NoticeText : string.Empty, vm.IsTranslating);
             _webHost.SetFavorite(vm.IsFavorite, vm.CanFavorite);
+            _webHost.SetSuperResolution(vm.CanSuperResolution, Services.SuperResolution.Tier);
             for (var i = 0; i < vm.Strip.Count; i++)
             {
                 _webHost.SetPageTranslation(i, BuildWebBlocks(vm.Strip[i].Translation));
@@ -720,11 +811,6 @@ public partial class ReaderView : UserControl
 
             // 换文档只能靠一次导航生效：地址里带页码，网页一打开就落在读者停下的那一页。
             // 查询串带文档指纹：只改 # 片段的话 WebView 不会重新加载文档，会一直用旧比例排版。
-            var stripIndex = vm.StripIndexForChapterPage(vm.ActivePageIndex);
-            var index = Math.Clamp(
-                desired ?? (stripIndex >= 0 ? stripIndex : vm.ActivePageIndex),
-                0,
-                Math.Max(0, pages.Count - 1));
             view.Source = new Uri($"{_webHost.BaseUrl}?d={Uri.EscapeDataString(_webDocStamp)}#p={index}");
 
             // 新文档里网页自己的 SHOTMAP 是空的：框选位置随文档一起没了，
@@ -1191,7 +1277,34 @@ public partial class ReaderView : UserControl
                 return;
             }
 
+            // 换章/换文档的瞬间，旧文档排队的滚动回报会晚到：它带的是上一份页表的索引，
+            // 套到刚重建的条带上会被 clamp 到末尾，底部轨道的高亮就跳到最后一格。
+            // 消息里带着文档代号，对不上的直接丢；新文档自己会补一次 pos。
+            if (root.TryGetProperty("g", out var generationElement)
+                && generationElement.TryGetInt64(out var messageGeneration)
+                && _webHost is { } documentHost
+                && messageGeneration != documentHost.DocumentGeneration)
+            {
+                return;
+            }
+
+            // 条带已换成新一话、网页还没换文档的窗口里，旧文档排队的 pos 会晚到：
+            // 它的页码在新条带里照样「合法」，套上去就把读者送到新一话的中途。
+            // 文档指纹（首尾页 + 页数）对不上就整条丢弃，新文档打开后自己会补一次 pos。
+            if (!WebDocStillValid(vm))
+            {
+                return;
+            }
+
             var index = root.TryGetProperty("i", out var indexElement) ? indexElement.GetInt32() : 0;
+            // 网页文档就是一份页表：页码超出文档页数的回报一定来自上一份文档
+            // （刚换话、条带已重建但文档还没换），套到新条带上会被 clamp 到末尾，
+            // 读者就被拽到新一话的最后一页，底部进度条也停在那里。
+            if (_webHost is { } messageHost && (index < 0 || index >= messageHost.DocumentPageCount))
+            {
+                return;
+            }
+
             if (kind == "pos")
             {
                 var fraction = root.TryGetProperty("f", out var fractionElement) ? fractionElement.GetDouble() : 0;
@@ -1232,6 +1345,13 @@ public partial class ReaderView : UserControl
                 vm.IsChapterGridMode = root.TryGetProperty("g", out var gridElement)
                     && gridElement.ValueKind == System.Text.Json.JsonValueKind.Number
                     && gridElement.GetInt32() == 1;
+            }
+            else if (kind == "sr")
+            {
+                // 网页自绘的超分挡位组：v 是 auto/balanced/low，走和原生浮动按钮同一条命令，
+                // 由 ViewModel 统一改设置、重排队，再推回网页让图按新挡位重拉。
+                var srTier = root.TryGetProperty("v", out var srTierElement) ? srTierElement.GetString() : null;
+                vm.UseSuperResolutionCommand.Execute(srTier);
             }
             else if (kind == "chapter")
             {
@@ -2405,6 +2525,22 @@ public partial class ReaderView : UserControl
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        // 超分挡位切换：原生那边已经由 ViewModel 重新排队，网页这边要让每张图按新挡位重拉。
+        if (e.PropertyName is nameof(ReaderViewModel.IsSuperResolutionOff)
+                or nameof(ReaderViewModel.IsSuperResolutionAuto)
+                or nameof(ReaderViewModel.IsSuperResolutionBalanced)
+                or nameof(ReaderViewModel.IsSuperResolutionLow)
+            && _vm is { } srVm
+            && _webView is { } srWeb)
+        {
+            var enabled = !srVm.IsSuperResolutionOff;
+            var on = enabled ? "true" : "false";
+            var tier = Services.SuperResolution.Tier;
+            _webHost?.SetSuperResolution(enabled, tier);
+            _ = srWeb.InvokeScript($"window.__sr && window.__sr({on}, '{tier}');");
+            return;
+        }
+
         // 收藏状态变了：网页按钮跟原生那颗心共用一个开关，网页模式下要把颜色和提示同步过去。
         if (e.PropertyName == nameof(ReaderViewModel.IsFavorite) && _vm is { } favVm && _webView is { } favWeb)
         {
@@ -3935,5 +4071,82 @@ public partial class ReaderView : UserControl
 
         // 补偿目标由调用方按「写入这一刻的偏移 + 本次高差」一次算好并夹进条带范围，
         // 这里不再二次夹取：否则同一份高差会被多补一次。
+    }
+
+    /// <summary>指针压在超分按钮上停一会儿就展开菜单（点击也仍然可用）。
+    /// 菜单弹出后指针事件不再回到主窗口，所以这里用 IsPointerOver 轮询，而不是 PointerMoved。</summary>
+    private void OnSuperResolutionHoverPoll(object? sender, EventArgs e)
+    {
+        if (SuperResolutionMenu is not { } menu)
+        {
+            return;
+        }
+
+        var overTrigger = menu.IsPointerOver;
+        var overMenu = _srMenuContentHover;
+
+        if (overTrigger || overMenu)
+        {
+            _srMenuCloseTimer.Stop();
+            if (overTrigger && !menu.IsOpen && !_srMenuOpenTimer.IsEnabled)
+            {
+                _srMenuOpenTimer.Start();
+            }
+
+            return;
+        }
+
+        _srMenuOpenTimer.Stop();
+        ScheduleSuperResolutionMenuClose();
+    }
+
+    private void ScheduleSuperResolutionMenuClose()
+    {
+        if (SuperResolutionMenu is not { IsOpen: true })
+        {
+            return;
+        }
+
+        _srMenuCloseTimer.Stop();
+        _srMenuCloseTimer.Start();
+    }
+
+    /// <summary>弹出层不在按钮的视觉树里，指针进去时得单独取消关闭计时。</summary>
+    private void OnSuperResolutionMenuOpened(object? sender, EventArgs e)
+    {
+        // 菜单刚点开时，指针若恰好离开过按钮，挂起的收起计时会把刚开的菜单又关掉。
+        _srMenuCloseTimer.Stop();
+
+        // 弹出层不在按钮的视觉树里：指针进出菜单要单独记，否则「移出按钮」会立刻把菜单关掉。
+        if (SuperResolutionMenu.Menu is { } surface)
+        {
+            surface.PointerEntered -= OnSuperResolutionMenuContentEnter;
+            surface.PointerExited -= OnSuperResolutionMenuContentLeave;
+            surface.PointerEntered += OnSuperResolutionMenuContentEnter;
+            surface.PointerExited += OnSuperResolutionMenuContentLeave;
+        }
+
+
+    }
+
+    private void OnSuperResolutionMenuClosed(object? sender, EventArgs e)
+    {
+        _srMenuContentHover = false;
+        _srMenuOpenTimer.Stop();
+        _srMenuCloseTimer.Stop();
+
+    }
+
+
+    private void OnSuperResolutionMenuContentEnter(object? sender, PointerEventArgs e)
+    {
+        _srMenuContentHover = true;
+        _srMenuCloseTimer.Stop();
+    }
+
+    private void OnSuperResolutionMenuContentLeave(object? sender, PointerEventArgs e)
+    {
+        _srMenuContentHover = false;
+        ScheduleSuperResolutionMenuClose();
     }
 }

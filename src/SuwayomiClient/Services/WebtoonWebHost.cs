@@ -74,6 +74,10 @@ public sealed class WebtoonWebHost : IAsyncDisposable
     // 收藏状态由宿主推来：网页只负责画那一颗心，点下去只把动作发回宿主。
     private bool _favoriteOn;
     private bool _favoriteVisible = true;
+
+    // 超分开关与挡位：网页模式拿不到原生那组浮动按钮，改由页面自绘第三组、把点击发回宿主。
+    private bool _superResolution;
+    private string _superResolutionTier = SuperResolution.TierAuto;
     private volatile bool _statusSpinner;
 
     /// <summary>右键菜单「重新翻译 → 用其他模型重译」的候选：只存 Id 与显示名，动作回宿主再解析配置。</summary>
@@ -102,6 +106,13 @@ public sealed class WebtoonWebHost : IAsyncDisposable
         // 换文档就是换一批页：旧文档的气泡绝不能按索引贴到新文档的页上。
         _translations = Array.Empty<WebtoonWebBlock[]>();
     }
+
+    /// <summary>
+    /// 当前文档代号：每次换文档自增。网页脚本把它带在每条消息里，宿主据此丢弃
+    /// 切换瞬间旧文档排队的滚动回报——那些索引属于上一份页表，套到新条带上
+    /// 会被 clamp 到末尾，底部轨道的高亮就跳到最后一格。
+    /// </summary>
+    public long DocumentGeneration => _generation;
 
     /// <summary>当前文档里的页数：网页渲染据此判断条带里还有没有未接到末尾的页面。</summary>
     public int DocumentPageCount => _document?.Pages.Count ?? 0;
@@ -147,6 +158,15 @@ public sealed class WebtoonWebHost : IAsyncDisposable
     {
         _favoriteOn = on;
         _favoriteVisible = visible;
+    }
+
+    /// <summary>记下超分开关与挡位：网页右下角那组「自动/均衡/低分」据此决定显不显示、点亮哪一枚。</summary>
+    public void SetSuperResolution(bool on, string? tier)
+    {
+        _superResolution = on;
+        _superResolutionTier = string.IsNullOrWhiteSpace(tier)
+            ? SuperResolution.TierAuto
+            : tier;
     }
 
     /// <summary>
@@ -343,6 +363,18 @@ public sealed class WebtoonWebHost : IAsyncDisposable
                     return;
                 }
 
+                // 开了超分就把 2x 结果当响应交出去：网页自己拿不到推理能力，
+                // 由宿主在 /p/ 这里代劳，<img> 看到的仍是普通 PNG。
+                if (SuperResolution.Enabled)
+                {
+                    var upgraded = await SuperResolution.GetUpgradedBytesAsync(page.Source, ct)
+                        .ConfigureAwait(false);
+                    if (upgraded is { Length: > 0 })
+                    {
+                        bytes = upgraded;
+                    }
+                }
+
                 await WriteResponseAsync(stream, 200, "OK", ContentTypeOf(bytes), bytes, "max-age=600", ct)
                     .ConfigureAwait(false);
 
@@ -490,7 +522,7 @@ public sealed class WebtoonWebHost : IAsyncDisposable
         builder.Append("#status .stop:hover{background:rgba(255,255,255,0.18);}\n");
         // 结果提示（成功/失败）也必须画在网页里：宿主右下角的 Arc Toast 落在网页区域上方，
         // 会被这块独立的原生表面整块盖住，读者只听见操作完成却看不见任何提示。
-        builder.Append("#toast{position:fixed;left:50%;top:74px;transform:translateX(-50%);display:none;");
+        builder.Append("#toast{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);display:none;");
         builder.Append("box-sizing:border-box;max-width:min(560px,82vw);padding:10px 16px;border-radius:12px;");
         builder.Append("background:rgba(20,22,30,0.96);border:1px solid rgba(124,107,255,0.5);color:#e6e9f2;z-index:44;");
         builder.Append("text-align:center;pointer-events:none;box-shadow:0 12px 30px rgba(0,0,0,0.5);");
@@ -534,10 +566,9 @@ public sealed class WebtoonWebHost : IAsyncDisposable
         builder.Append("#track .c.hov{background:var(--hov);}\n");
         builder.Append("#track:hover .c{height:10px;}\n");
         builder.Append("#nav{position:fixed;right:22px;bottom:32px;z-index:21;display:flex;flex-direction:column;");
-        builder.Append("align-items:center;gap:8px;}\n");
+        builder.Append("align-items:center;gap:8px;filter:drop-shadow(0 6px 14px rgba(0,0,0,0.22));}\n");
         builder.Append("#nav .grp{display:flex;flex-direction:column;align-items:center;width:40px;padding:3px;");
-        builder.Append("box-sizing:border-box;border-radius:15px;background:var(--grpBg);border:1px solid var(--grpBd);");
-        builder.Append("box-shadow:0 8px 22px rgba(0,0,0,0.30);}\n");
+        builder.Append("box-sizing:border-box;border-radius:15px;background:var(--grpBg);border:1px solid var(--grpBd);}\n");
         builder.Append("#nav .it{display:flex;align-items:center;justify-content:center;width:34px;height:30px;");
         builder.Append("box-sizing:border-box;border:0;border-radius:11px;background:transparent;color:var(--navFg);");
         builder.Append("font:600 11.5px/1 -apple-system,\"Segoe UI\",\"Microsoft YaHei\",sans-serif;padding:0;");
@@ -555,6 +586,32 @@ public sealed class WebtoonWebHost : IAsyncDisposable
         // 收藏按钮的选中态：和原生 FloatingButtonGroup 的 IsChecked 一样只用主题色说话。
         builder.Append("#nav .fav.on{color:#ff5c8a;}\n");
         builder.Append("#nav .fav.on svg{fill:#ff5c8a;stroke:#ff5c8a;}\n");
+        // 超分挡位：常驻一颗图标按钮，鼠标悬浮展开「关闭 / 自动 / 均衡 / 低分」，
+        // 当前挡位只写在右侧 tooltip 里（和原生那颗 Sparkles 图标按钮一致）。
+        // 菜单向上、向左弹出，避开底部进度条与窗口边缘，也不会被 #nav 的布局挤到。
+        builder.Append("#nav .srtrig{width:34px;height:30px;color:var(--navFgDim);border-radius:9px;}\n");
+        builder.Append("#nav .srtrig:hover,#nav .srtrig.open{background:var(--navHover);color:var(--navFg);}\n");
+        builder.Append("#nav .srtrig[data-tip]::after{right:auto;left:50%;top:calc(100% + 6px);bottom:auto;");
+builder.Append("transform:translateX(-50%);white-space:nowrap;}\n");
+        builder.Append("#nav{overflow:visible;}\n");
+        builder.Append("#nav .grp.sr{position:relative;}\n");
+        builder.Append("#navSrMenu{position:absolute;right:calc(100% + 10px);bottom:-4px;z-index:31;display:none;");
+        builder.Append("flex-direction:column;gap:2px;min-width:150px;padding:5px;box-sizing:border-box;");
+        builder.Append("border-radius:12px;background:var(--grpBg);border:1px solid var(--grpBd);");
+        builder.Append("box-shadow:0 16px 40px rgba(0,0,0,0.34);backdrop-filter:blur(16px);");
+        builder.Append("-webkit-backdrop-filter:blur(16px);}\n");
+        builder.Append("#navSrMenu.on{display:flex;}\n");
+        builder.Append("#navSrMenu .m{display:flex;align-items:center;gap:8px;width:100%;height:30px;padding:0 9px;");
+        builder.Append("box-sizing:border-box;border:0;border-radius:8px;background:transparent;color:var(--navFg);");
+        builder.Append("font:500 12px/1 -apple-system,\"Segoe UI\",\"Microsoft YaHei\",sans-serif;text-align:left;");
+        builder.Append("appearance:none;-webkit-appearance:none;cursor:default;}\n");
+        builder.Append("#navSrMenu .m:hover{background:var(--navHover);}\n");
+        builder.Append("#navSrMenu .m.on{background:var(--pickCur);}\n");
+        builder.Append("#navSrMenu .m .ck{width:12px;height:12px;flex:none;opacity:0;}\n");
+        builder.Append("#navSrMenu .m.on .ck{opacity:1;}\n");
+        builder.Append("#navSrMenu .sep{height:1px;background:var(--navSep);margin:3px 4px;}\n");
+        builder.Append("#navSrMenu .m.danger{color:#ff6b6b;}\n");
+        builder.Append("#navSrMenu .m.danger:hover{background:rgba(255,107,107,0.14);}\n");
         // 图标跟原生 FloatingButtonGroup 一致：ArcIcons 就是 Lucide 24×24、1.75 stroke 的描边图。
         builder.Append("#nav svg{width:16px;height:16px;display:block;fill:none;stroke:currentColor;");
         builder.Append("stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;}\n");
@@ -658,7 +715,20 @@ public sealed class WebtoonWebHost : IAsyncDisposable
         builder.Append("<svg viewBox=\"0 0 24 24\"><path d=\"m15 18-6-6 6-6\"/></svg></button>");
         builder.Append("<button class=\"it btn\" id=\"navNext\" type=\"button\" data-tip=\"下一话（]）\">");
         builder.Append("<svg viewBox=\"0 0 24 24\"><path d=\"m9 18 6-6-6-6\"/></svg></button>");
-        builder.Append("</div></div>\n");
+        // 第三组是超分挡位：网页模式下原生那组浮动按钮会被 WebView 盖住，改由页面自己画。
+        // 常驻一个下拉按钮显示当前挡位（关闭时显示「关」），点开四项里点一下只把挡位发回宿主，
+        // 真正的排队、存盘与推理仍在 ViewModel 里。
+        builder.Append("<div class=\"grp sr\" id=\"navSr\">");
+        builder.Append("<button class=\"it btn srtrig\" id=\"navSrTrig\" type=\"button\" data-tip=\"超分：自动\">");
+        builder.Append("<svg viewBox=\"0 0 24 24\"><path d=\"M12 2.2 14.3 9.7 21.8 12 14.3 14.3 12 21.8 9.7 14.3 2.2 12 9.7 9.7Z\"/></svg></button>");
+        builder.Append("<div id=\"navSrMenu\">");
+        builder.Append("<div class=\"sep\"></div>");
+        builder.Append("<button class=\"m\" type=\"button\" data-tier=\"auto\"><svg class=\"ck\" viewBox=\"0 0 24 24\"><path d=\"m20 6-11 11-5-5\"/></svg>自动</button>");
+        builder.Append("<button class=\"m\" type=\"button\" data-tier=\"balanced\"><svg class=\"ck\" viewBox=\"0 0 24 24\"><path d=\"m20 6-11 11-5-5\"/></svg>均衡</button>");
+        builder.Append("<button class=\"m\" type=\"button\" data-tier=\"low\"><svg class=\"ck\" viewBox=\"0 0 24 24\"><path d=\"m20 6-11 11-5-5\"/></svg>低分</button>");
+        builder.Append("<div class=\"sep\"></div>");
+        builder.Append("<button class=\"m danger\" type=\"button\" data-tier=\"off\"><svg class=\"ck\" viewBox=\"0 0 24 24\"><path d=\"m20 6-11 11-5-5\"/></svg>关闭超分</button>");
+        builder.Append("</div></div></div></div>\n");
         // 章节选择弹层的空壳：清单和当前项由宿主推来，脚本按数据填内容。
         builder.Append("<div id=\"picker\"><div class=\"veil\"></div><div class=\"sheet\">");
         builder.Append("<div class=\"hd\"><div class=\"tt\"><div class=\"t1\">选择章节</div>");
@@ -782,6 +852,9 @@ public sealed class WebtoonWebHost : IAsyncDisposable
         // 收藏按钮的种子状态：脚本取走后先画一次，之后宿主用 window.__fav(...) 更新。
         builder.Append("<script>window.__favSeed={on:").Append(_favoriteOn ? "true" : "false")
             .Append(",can:").Append(_favoriteVisible ? "true" : "false").Append("};</script>\n");
+        // 超分下拉的种子状态：一进来就按开关/挡位画按钮上的字与菜单选中项。
+        builder.Append("<script>window.__srSeed={on:").Append(_superResolution ? "true" : "false")
+            .Append(",tier:'").Append(_superResolutionTier).Append("'};</script>\n");
 
         // 气泡表同样先交给脚本：网页要重建节点（滚出去再滚回来）时从这里取。
         var table = _translations;
@@ -837,6 +910,9 @@ public sealed class WebtoonWebHost : IAsyncDisposable
 
   function send(p) {
     try {
+      // 每条消息都带上文档代号：换章瞬间旧文档还在排队的滚动回调会晚到，
+      // 宿主靠它区分「这是上一份页表的索引」并直接丢掉。
+      p.g = GEN;
       if (typeof invokeCSharpAction === 'function') { invokeCSharpAction(JSON.stringify(p)); }
     } catch (e) { }
   }
@@ -1853,7 +1929,94 @@ public sealed class WebtoonWebHost : IAsyncDisposable
     if (typeof can === 'boolean') { navFavEl.style.display = can ? '' : 'none'; }
   };
   if (navFavEl) { navFavEl.addEventListener('click', function () { send({ t: 'key', k: 'fav' }); }); }
+
+  // 超分挡位：常驻下拉按钮，按钮上写当前挡位（关掉时写「关」），菜单里点亮对应项。
+  var navSrEl = document.getElementById('navSr');
+  var navSrTrigEl = document.getElementById('navSrTrig');
+  var navSrMenuEl = document.getElementById('navSrMenu');
+  var srLabel = { off: '关', auto: '自动', balanced: '均衡', low: '低分' };
+  window.__srState = function (on, tier) {
+    if (!navSrEl) { return; }
+    var cur = on ? (tier || 'auto') : 'off';
+    if (navSrTrigEl) {
+      navSrTrigEl.setAttribute('data-tip', on ? '超分：' + (srLabel[cur] || '自动') : '超分：关');
+    }
+    if (navSrMenuEl) {
+      var items = navSrMenuEl.querySelectorAll('.m');
+      for (var i = 0; i < items.length; i++) {
+        items[i].classList.toggle('on', items[i].getAttribute('data-tier') === cur);
+      }
+    }
+  };
+  var srCloseMenu = function () {
+    if (navSrMenuEl) { navSrMenuEl.classList.remove('on'); }
+    if (navSrTrigEl) { navSrTrigEl.classList.remove('open'); }
+  };
+  // 悬浮展开：指针在按钮或菜单上时保持打开，离开后稍等一下再收，
+  // 这样从按钮挪到菜单的这段空隙不会把菜单关掉。
+  var srHoverTimer = 0;
+  var srOpenTimer = 0;
+  var srOpenMenu = function () {
+    clearTimeout(srHoverTimer);
+    if (!navSrMenuEl || !navSrTrigEl) { return; }
+    navSrMenuEl.classList.add('on');
+    navSrTrigEl.classList.add('open');
+  };
+  var srScheduleClose = function () {
+    clearTimeout(srHoverTimer);
+    srHoverTimer = setTimeout(srCloseMenu, 220);
+  };
+  // 先让下置提示停留片刻，再展开菜单（点一下仍然立刻开）。
+  var srOpenSoon = function () {
+    clearTimeout(srOpenTimer);
+    srOpenTimer = setTimeout(srOpenMenu, 500);
+  };
+
+  // 超分挡位切换：把已挂上的页面重拉一遍，宿主按开关/挡位在 /p/ 里回原图或 2x。
+  window.__sr = function (on, tier) {
+    window.__srState(on, tier);
+    var stamp = Date.now();
+    var imgs = document.querySelectorAll('.pg img');
+    for (var i = 0; i < imgs.length; i++) {
+      var s = imgs[i].getAttribute('src');
+      if (!s) { continue; }
+      s = s.replace(/&sr=[^&]*/g, '').replace(/&n=\d+/g, '');
+      imgs[i].setAttribute('src', s + '&sr=' + (on ? tier : 'off') + '&n=' + stamp);
+    }
+  };
   if (window.__favSeed) { window.__fav(window.__favSeed.on, window.__favSeed.can); }
+  // 超分下拉：按钮开合菜单，菜单项只把挡位发回宿主，点空白处关掉菜单。
+  if (navSrTrigEl && navSrMenuEl) {
+    navSrTrigEl.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      if (navSrMenuEl.classList.contains('on')) {
+        srCloseMenu();
+      } else {
+        srOpenMenu();
+      }
+    });
+    navSrTrigEl.addEventListener('mouseenter', srOpenSoon);
+    navSrTrigEl.addEventListener('mouseleave', function () {
+      clearTimeout(srOpenTimer);
+      srScheduleClose();
+    });
+    navSrMenuEl.addEventListener('mouseenter', function () { clearTimeout(srHoverTimer); });
+    navSrMenuEl.addEventListener('mouseleave', srScheduleClose);
+    navSrMenuEl.addEventListener('click', function (ev) { ev.stopPropagation(); });
+    document.addEventListener('click', function () { srCloseMenu(); });
+    var srItems = navSrMenuEl.querySelectorAll('.m');
+    for (var si = 0; si < srItems.length; si++) {
+      srItems[si].addEventListener('click', function () {
+        srCloseMenu();
+        var tier = this.getAttribute('data-tier');
+        if (window.__toast) {
+          window.__toast(tier === 'off' ? '超分：关闭' : '超分：' + (srLabel[tier] || '自动'), false);
+        }
+        send({ t: 'sr', v: tier });
+      });
+    }
+  }
+  if (window.__srSeed) { window.__srState(window.__srSeed.on, window.__srSeed.tier); }
   if (navPickEl) { navPickEl.addEventListener('click', function () { send({ t: 'picker' }); }); }
   if (navPrevEl) { navPrevEl.addEventListener('click', function () { send({ t: 'key', k: 'prevchapter' }); }); }
   if (navNextEl) { navNextEl.addEventListener('click', function () { send({ t: 'key', k: 'nextchapter' }); }); }

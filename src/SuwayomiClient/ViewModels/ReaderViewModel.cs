@@ -38,6 +38,46 @@ public partial class ReaderPage : ViewModelBase, ITrackCell
     [ObservableProperty]
     private Bitmap? _image;
 
+    /// <summary>2x 超分后的位图；宽高比与原图一致，换上来不改变页面比例。</summary>
+    [ObservableProperty]
+    private Bitmap? _upgradedImage;
+
+    private bool _upgrading;
+
+    /// <summary>丢掉已升级的位图（关掉超分或换挡位时用），回到原图显示。</summary>
+    public void DropUpgraded()
+    {
+        UpgradedImage = null;
+    }
+
+    /// <summary>页面实际绘制的位图：超分完成用 2x，否则原图。</summary>
+    public Bitmap? DisplayImage => UpgradedImage ?? Image;
+
+    partial void OnUpgradedImageChanged(Bitmap? value) => OnPropertyChanged(nameof(DisplayImage));
+
+    /// <summary>后台跑 2x 超分，完成后原位换图；失败或越界就静默保留原图。</summary>
+    public async Task EnsureUpgradedAsync()
+    {
+        if (Image is null || UpgradedImage is not null || _upgrading || !SuperResolution.Enabled)
+        {
+            return;
+        }
+
+        _upgrading = true;
+        try
+        {
+            var bitmap = await SuperResolution.GetUpgradedBitmapAsync(Source, 1600).ConfigureAwait(true);
+            if (bitmap is not null && Image is not null)
+            {
+                UpgradedImage = bitmap;
+            }
+        }
+        finally
+        {
+            _upgrading = false;
+        }
+    }
+
     private bool _cached;
 
     /// <summary>已缓存在本机（内存或磁盘），无论当前是否持有位图。</summary>
@@ -92,6 +132,10 @@ public partial class ReaderPage : ViewModelBase, ITrackCell
         OnPropertyChanged(nameof(PixelWidth));
         OnPropertyChanged(nameof(PixelHeight));
         OnPropertyChanged(nameof(IsCached));
+        OnPropertyChanged(nameof(DisplayImage));
+
+        // 原图到位就开始超分。
+        _ = EnsureUpgradedAsync();
     }
 
     /// <summary>
@@ -107,6 +151,7 @@ public partial class ReaderPage : ViewModelBase, ITrackCell
         }
 
         Image = null;
+        UpgradedImage = null;
         _cached = true;
         IsLoadingImage = false;
         LoadFailed = false;
@@ -828,6 +873,248 @@ public partial class ReaderViewModel : ViewModelBase
     /// <summary>切换按钮上的文字：显示当前在用的实现。</summary>
     public string WebtoonRendererLabel => IsWebStrip ? "网页" : "原生";
 
+    // ======================= 超分（AnimeJaNaiSharp 2x） =======================
+
+    /// <summary>超分的推理开关。工具栏那组按钮常显（菜单里可以关掉），这里只表示会不会真的去算。</summary>
+    public bool CanSuperResolution => _shell.Settings.Reader.SuperResolution;
+
+    /// <summary>下拉菜单里的「关闭」项：推理开关没开。</summary>
+    public bool IsSuperResolutionOff => !SuperResolution.Enabled;
+
+    public bool IsSuperResolutionAuto => SuperResolution.Enabled
+        && !IsSuperResolutionBalanced && !IsSuperResolutionLow;
+
+    public bool IsSuperResolutionBalanced => SuperResolution.Tier == SuperResolution.TierBalanced;
+
+    public bool IsSuperResolutionLow => SuperResolution.Tier == SuperResolution.TierLow;
+
+    /// <summary>工具栏下拉的标题文字：当前挡位，关掉后显示「关」。</summary>
+    public string SuperResolutionMenuLabel => SuperResolution.Enabled
+        ? $"超分：{SuperResolution.Label(SuperResolution.Tier)}"
+        : "超分：关";
+
+    /// <summary>工具栏下拉菜单：切挡位或关掉，切换后立即存盘，并对已经显示的页面重新排队超分。</summary>
+    [RelayCommand]
+    private void UseSuperResolution(string? tier)
+    {
+        if (string.IsNullOrEmpty(tier))
+        {
+            return;
+        }
+
+        var reader = _shell.Settings.Reader;
+        var off = string.Equals(tier, SuperResolution.TierOff, StringComparison.OrdinalIgnoreCase);
+        if (off)
+        {
+            reader.SuperResolution = false;
+        }
+        else
+        {
+            reader.SuperResolution = true;
+            reader.SuperResolutionTier = tier;
+        }
+
+        SettingsStore.Save(_shell.Settings);
+        ApplySuperResolutionSettings();
+
+        OnPropertyChanged(nameof(CanSuperResolution));
+        OnPropertyChanged(nameof(IsSuperResolutionOff));
+        OnPropertyChanged(nameof(IsSuperResolutionAuto));
+        OnPropertyChanged(nameof(IsSuperResolutionBalanced));
+        OnPropertyChanged(nameof(IsSuperResolutionLow));
+        OnPropertyChanged(nameof(SuperResolutionMenuLabel));
+
+        ToastNotifier.Show(off ? "超分：关闭" : $"超分：{SuperResolution.Label(tier)}");
+        RefreshSuperResolutionPages();
+    }
+
+    /// <summary>把设置里的超分开关/挡位同步到推理入口（打开章节时调用）。</summary>
+    public void ApplySuperResolutionSettings()
+    {
+        var reader = _shell.Settings.Reader;
+        SuperResolution.Enabled = reader.SuperResolution;
+        SuperResolution.Tier = string.IsNullOrWhiteSpace(reader.SuperResolutionTier)
+            ? SuperResolution.TierAuto
+            : reader.SuperResolutionTier;
+    }
+
+    /// <summary>
+    /// 原生渲染：只给当前视口前后的页面排队超分（一页约 5 秒，预加载的二十页全排队
+    /// 会把 CPU 占满好几秒）；换挡位时先把旧挡位的升级图全部退回原图。
+    /// </summary>
+    public void RefreshSuperResolutionPages()
+    {
+        if (IsWebtoon)
+        {
+            if (Strip.Count == 0)
+            {
+                return;
+            }
+
+            var current = Math.Clamp(CurrentIndex, 0, Strip.Count - 1);
+            for (var i = 0; i < Strip.Count; i++)
+            {
+                var page = Strip[i];
+                page.DropUpgraded();
+                page.SuperResolutionWanted = SuperResolution.Enabled
+                    && i >= current - 1
+                    && i <= current + 2;
+
+                if (page.SuperResolutionWanted)
+                {
+                    _ = page.EnsureUpgradedAsync();
+                }
+            }
+
+            // 换挡位/刚打开超分时强制重排一轮预热窗口（缓存键随挡位变化）。
+            CancelSuperResolutionWarm();
+            WarmSuperResolutionAhead();
+            return;
+        }
+
+        if (Pages.Count <= 0)
+        {
+            return;
+        }
+
+        foreach (var page in Pages)
+        {
+            page.DropUpgraded();
+        }
+
+        if (!SuperResolution.Enabled)
+        {
+            return;
+        }
+
+        var index = Math.Clamp(CurrentIndex, 0, Pages.Count - 1);
+        _ = Pages[index].EnsureUpgradedAsync();
+        if (SpreadRight is { } right)
+        {
+            _ = right.EnsureUpgradedAsync();
+        }
+
+        CancelSuperResolutionWarm();
+        WarmSuperResolutionAhead();
+    }
+
+    private CancellationTokenSource? _srWarmCts;
+    private int _srWarmStart = int.MinValue;
+    private int _srWarmCount = -1;
+    private int _srWarmChapter = -1;
+
+    /// <summary>
+    /// 超分预热：把当前页之后「预加载范围内」的页面提前送进推理队列。
+    /// 推理是串行的（一页几秒），所以按离当前页由近到远排，且每次换页只保留最新一轮窗口，
+    /// 拖动滚动条时不会把整话塞进队列。网页渲染只负责把 2× PNG 生成并落进 data/sr，
+    /// 网页随后的 /p/ 请求直接命中；原生渲染则给页面点亮升级标记，原图一到就换 2×。
+    /// </summary>
+    public void WarmSuperResolutionAhead()
+    {
+        if (!SuperResolution.Enabled || Strip.Count == 0)
+        {
+            CancelSuperResolutionWarm();
+            return;
+        }
+
+        // 条漫/网页模式下 CurrentIndex 只在开章时写入，滚动位置在 _activeStripIndex 上。
+        var start = _activeStripIndex >= 0 && _activeStripIndex < Strip.Count
+            ? _activeStripIndex
+            : Math.Clamp(CurrentIndex, 0, Strip.Count - 1);
+        if (start == _srWarmStart && Strip.Count == _srWarmCount && _srWarmChapter == _chapterIndex)
+        {
+            return;
+        }
+
+        CancelSuperResolutionWarm();
+        _srWarmStart = start;
+        _srWarmCount = Strip.Count;
+        _srWarmChapter = _chapterIndex;
+        var cts = new CancellationTokenSource();
+        _srWarmCts = cts;
+
+        // 预热页数按实测推理耗时（CPU 性能）动态定：快机器多排几页，慢机器少排，
+        // 保证排队总时长大致等于一轮快速滚动的时间，再多也追不上。
+        var ahead = SuperResolution.SuggestedAheadPages(_shell.Settings.Reader.PreloadCount);
+        _ = WarmSuperResolutionLoopAsync(start, ahead, cts);
+    }
+
+    private async Task WarmSuperResolutionLoopAsync(int start, int ahead, CancellationTokenSource cts)
+    {
+        var ct = cts.Token;
+        try
+        {
+            for (var step = 1; step <= ahead; step++)
+            {
+                // 先往前（读者滚动的方向），再补一两页回滚位。
+                await WarmSuperResolutionPageAsync(start + step, ct).ConfigureAwait(true);
+                if (step <= 2)
+                {
+                    await WarmSuperResolutionPageAsync(start - step, ct).ConfigureAwait(true);
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        finally
+        {
+            if (ReferenceEquals(_srWarmCts, cts))
+            {
+                _srWarmCts = null;
+            }
+
+            cts.Dispose();
+        }
+    }
+
+    private async Task WarmSuperResolutionPageAsync(int index, CancellationToken ct)
+    {
+        if (ct.IsCancellationRequested || index < 0 || index >= Strip.Count || !SuperResolution.Enabled)
+        {
+            return;
+        }
+
+        var page = Strip[index];
+        if (string.IsNullOrEmpty(page.Source) || page.UpgradedImage is not null)
+        {
+            return;
+        }
+
+        // 原生渲染：先把这一页标进超分窗口，原图还没解出来时也能在它到位后自动接着升级。
+        page.SuperResolutionWanted = true;
+
+        if (IsWebtoon)
+        {
+            // 网页渲染：预生成 2× PNG 落到 data/sr，网页来取时直接命中。
+            await SuperResolution.GetUpgradedBytesAsync(page.Source, ct).ConfigureAwait(true);
+            return;
+        }
+
+        await page.EnsureUpgradedAsync().ConfigureAwait(true);
+    }
+
+    private void CancelSuperResolutionWarm()
+    {
+        var cts = _srWarmCts;
+        _srWarmCts = null;
+        _srWarmStart = int.MinValue;
+        _srWarmCount = -1;
+        _srWarmChapter = -1;
+        if (cts is null)
+        {
+            return;
+        }
+
+        try
+        {
+            cts.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+    }
+
     /// <summary>网页渲染时视口顶边下方那一页的索引；页码、进度、轨道都按它走。</summary>
     [ObservableProperty]
     private int _webPageIndex;
@@ -1159,6 +1446,11 @@ public partial class ReaderViewModel : ViewModelBase
         OnPropertyChanged(nameof(SpreadRight));
         NotifyPageVisibility(value);
         _ = ActivatePageAsync(value);
+
+        if (IsNativeStrip && SuperResolution.Enabled)
+        {
+            RefreshSuperResolutionPages();
+        }
     }
 
     /// <summary>
@@ -1202,6 +1494,15 @@ public partial class ReaderViewModel : ViewModelBase
     {
         IsBusy = true;
         IsPagesLoading = true;
+
+        // 超分开关/挡位每次打开章节都从设置同步一次：设置页可能刚改过。
+        ApplySuperResolutionSettings();
+        OnPropertyChanged(nameof(CanSuperResolution));
+        OnPropertyChanged(nameof(IsSuperResolutionOff));
+        OnPropertyChanged(nameof(SuperResolutionMenuLabel));
+        OnPropertyChanged(nameof(IsSuperResolutionAuto));
+        OnPropertyChanged(nameof(IsSuperResolutionBalanced));
+        OnPropertyChanged(nameof(IsSuperResolutionLow));
 
         // 立刻升起遮罩：它盖住的是本话页面列表仍在请求的那段时间，
         // 以前这段时间会渲染成一个全黑的空阅读器。
@@ -1925,6 +2226,10 @@ public partial class ReaderViewModel : ViewModelBase
         }
 
         TrackIndex = page.PageIndex;
+
+        // 读者滚到哪，就把接下来「预加载范围内」的页面提前送进超分推理：
+        // 等滚到那一页时已经是 2×，而不是上屏之后才开始跑。
+        WarmSuperResolutionAhead();
 
         // 记住读者实际所在的位置：条带是连续滚动的，分页模式下的
         // ActivatePageAsync 在这里根本不会执行。限流方式与分页路径一致，

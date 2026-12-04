@@ -44,7 +44,25 @@ public static class ToastNotifier
 
         // 进行中的消息常驻，等同一个 id 的结果消息把它原位改写；结果消息 4.5 秒后自行消失。
         var duration = kind == ToastKind.Loading ? TimeSpan.Zero : TimeSpan.FromSeconds(4.5);
+        PlaceStackCenter(owner);
         Toast.Show(owner, text, kind, null, null, duration, id);
+        PlaceStackCenter(owner);
+    }
+
+    /// <summary>把 Arc 自动创建的 Toast 栈从右下角挪到窗口下方居中。</summary>
+    private static void PlaceStackCenter(Visual owner)
+    {
+        try
+        {
+            if (ToastHost.GetStack(owner) is { } stack && stack.Position != ToastStackPosition.BottomCenter)
+            {
+                stack.Position = ToastStackPosition.BottomCenter;
+            }
+        }
+        catch
+        {
+            // 栈还没创建时忽略，等 Toast.Show 创建后下一次调用再校正。
+        }
     }
 
     /// <summary>按文案判语气：进行中用 Loading，失败用 Error，其余算成功。</summary>
