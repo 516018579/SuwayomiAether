@@ -1028,21 +1028,39 @@ builder.Append("transform:translateX(-50%);white-space:nowrap;}\n");
 
   // 视口外再往前预取一截：预取用的 Image 脱离文档，窗口把页面节点裁掉也不会中断它。
   // 这是「滚得比取图快」时不再看到空白的兜底（宿主那边还会把磁盘缓存一起预热）。
-  var PRE_AHEAD = 20;
+  var PRE_AHEAD = 16;
+  // 预取要限流：浏览器对同一个源只给 6 条连接，预取把连接占满，视口里正在等的
+  // 那几页反而排在后面——表现就是「滚动时空白，多滚一点才出来」。留出大半给视口。
+  var PRE_CONCURRENCY = 4;
+  var preInFlight = 0;
+  var preQueue = [];
   var preImg = {};
-  function prefetchAhead(from, to) {
-    for (var k = Math.max(0, from); k <= Math.min(to, list.length - 1); k++) {
+  function pumpPrefetch() {
+    while (preInFlight < PRE_CONCURRENCY && preQueue.length) {
+      var k = preQueue.shift();
       if (preImg[k]) { continue; }
       var im = new Image();
+      // 预取让路给视口：浏览器会优先服务 high 的那几页。
+      im.fetchPriority = 'low';
+      preInFlight++;
+      im.onload = im.onerror = function () { preInFlight--; pumpPrefetch(); };
       im.src = pageSrc(k);
       preImg[k] = im;
     }
+  }
+  function prefetchAhead(from, to) {
+    for (var k = Math.max(0, from); k <= Math.min(to, list.length - 1); k++) {
+      if (preImg[k] || preQueue.indexOf(k) >= 0) { continue; }
+      preQueue.push(k);
+    }
+    pumpPrefetch();
   }
 
   function dropPrefetch(below) {
     for (var key in preImg) {
       if (Number(key) < below) { delete preImg[key]; }
     }
+    preQueue = preQueue.filter(function (k) { return k >= below; });
   }
 
   function makePage(k) {
@@ -1052,6 +1070,8 @@ builder.Append("transform:translateX(-50%);white-space:nowrap;}\n");
 
     var img = document.createElement('img');
     img.loading = 'eager';
+    img.fetchPriority = 'high';
+    img.decoding = 'async';
     // 只用比例、不写 auto：盒子高度由比例算，图片用 object-fit:contain 铺进去。
     // 写 auto 的话解码后浏览器会用图片真比例换掉盒子高度，读者正好在这一屏就会看到跳。
     img.style.aspectRatio = String(ratio(k));
