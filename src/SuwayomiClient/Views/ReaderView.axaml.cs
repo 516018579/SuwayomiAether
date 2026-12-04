@@ -1320,7 +1320,9 @@ public partial class ReaderView : UserControl
 
                 // 每翻一页都核对一次：视口后方的图片没攒够设置里的预加载页数就继续补，
                 // 不等到读者已经滚到那一页才开始取图。
-                vm.RequestWebAhead(index, vm.Reader.PreloadCount);
+                // 至少按 12 页窗口预热磁盘缓存：网页里一次快速滚动常常跨过十几页，
+                // 只按设置里的预加载页数追，滚得快的读者会先看到空白。
+                vm.RequestWebAhead(index, Math.Max(vm.Reader.PreloadCount, 12));
 
                 // 预读窗口已经延伸到下一话的开头时就把下一话接上来，
                 // 不等读者滚动到文档最后一行——那样会在末尾空出一屏、

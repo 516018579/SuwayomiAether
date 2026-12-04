@@ -1010,6 +1010,33 @@ builder.Append("transform:translateX(-50%);white-space:nowrap;}\n");
     return '/p/' + k + '?g=' + GEN + '&n=' + (++urlSeq) + (force ? '&r=' + Date.now() : '');
   }
 
+  // 每页固定一条地址：脱离文档的预取图片与页面节点用同一个 URL，
+  // 后者上屏时浏览器直接命中缓存，不必再走一次网络。
+  var stableUrl = {};
+  function pageSrc(k) {
+    if (!stableUrl[k]) { stableUrl[k] = pageUrl(k); }
+    return stableUrl[k];
+  }
+
+  // 视口外再往前预取一截：预取用的 Image 脱离文档，窗口把页面节点裁掉也不会中断它。
+  // 这是「滚得比取图快」时不再看到空白的兜底（宿主那边还会把磁盘缓存一起预热）。
+  var PRE_AHEAD = 12;
+  var preImg = {};
+  function prefetchAhead(from, to) {
+    for (var k = Math.max(0, from); k <= Math.min(to, list.length - 1); k++) {
+      if (preImg[k]) { continue; }
+      var im = new Image();
+      im.src = pageSrc(k);
+      preImg[k] = im;
+    }
+  }
+
+  function dropPrefetch(below) {
+    for (var key in preImg) {
+      if (Number(key) < below) { delete preImg[key]; }
+    }
+  }
+
   function makePage(k) {
     var box = document.createElement('div');
     box.className = 'pg';
@@ -1019,7 +1046,7 @@ builder.Append("transform:translateX(-50%);white-space:nowrap;}\n");
     img.loading = 'eager';
     // auto 前缀：解码前按占位比例撑高度，解码后浏览器自己换成图片真比例铺满整列。
     img.style.aspectRatio = 'auto ' + ratio(k);
-    var firstUrl = pageUrl(k);
+    var firstUrl = pageSrc(k);
     img.setAttribute('data-src', firstUrl);
     img.src = firstUrl;
     img.alt = '第 ' + (k + 1) + ' 页';
@@ -1047,7 +1074,9 @@ builder.Append("transform:translateX(-50%);white-space:nowrap;}\n");
     box.__revisit = true;
 
     function load(v) {
-      img.src = pageUrl(k, v);
+      var nextUrl = pageUrl(k, v);
+      stableUrl[k] = nextUrl;
+      img.src = nextUrl;
     }
 
     function bootLoading() {
@@ -1723,6 +1752,10 @@ builder.Append("transform:translateX(-50%);white-space:nowrap;}\n");
     var lo = Math.max(0, i - 4);
     var hi = Math.min(list.length - 1, i + 8);
 
+    // 先给「马上要看到」的页排上脱离文档的预取，再决定窗口。
+    prefetchAhead(i + 1, i + PRE_AHEAD);
+    dropPrefetch(lo - 12);
+
     if (!force && winEnd >= winStart && i >= winStart && i <= winEnd) {
       // 视口所在的页还在文档里：只有贴近窗口边缘时才补页，否则什么都不做。
       if (i > winStart + 1 && i < winEnd - 1) { return; }
@@ -1806,6 +1839,7 @@ builder.Append("transform:translateX(-50%);white-space:nowrap;}\n");
     if (!list.length) { return; }
     var i = Math.min(Math.max(index, 0), list.length - 1);
     resetWindow(Math.max(0, i - 4), Math.min(list.length - 1, i + 8));
+    prefetchAhead(i + 1, i + PRE_AHEAD);
     rootEl.scrollTop = cum[i] + 2;
     render(false);
     queue();
