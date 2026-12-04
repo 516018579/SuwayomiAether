@@ -283,11 +283,51 @@ public static class SuperResolution
             }
 
             var bytes = File.ReadAllBytes(file);
-            return bytes.Length > 0 ? bytes : null;
+
+            // 只认完整的 PNG：写到一半的文件（上一次写到一半被杀、或与读取撞车）
+            // 交给浏览器会解出下半截的「花屏」，宁可删掉重算。
+            if (!IsCompletePng(bytes))
+            {
+                TryDelete(file);
+                return null;
+            }
+
+            return bytes;
         }
         catch
         {
             return null;
+        }
+    }
+
+    /// <summary>PNG 结尾必须是 IEND 块：缺了它说明文件被截断，解码会出现半截花屏。</summary>
+    private static bool IsCompletePng(byte[] bytes)
+    {
+        if (bytes is null || bytes.Length < 24)
+        {
+            return false;
+        }
+
+        // PNG 签名
+        ReadOnlySpan<byte> signature = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+        if (!bytes.AsSpan(0, 8).SequenceEqual(signature))
+        {
+            return false;
+        }
+
+        // 结尾 12 字节固定是「长度 0 + IEND + CRC」，CRC 不校验，只认块名。
+        return bytes.AsSpan(bytes.Length - 8, 4).SequenceEqual("IEND"u8);
+    }
+
+    private static void TryDelete(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch
+        {
+            // 尽力而为
         }
     }
 
@@ -301,7 +341,11 @@ public static class SuperResolution
                 return;
             }
 
-            File.WriteAllBytes(CacheFile(original, ModelFor(width)), png);
+            // 先写临时文件再改名：读者翻回来时正好撞上一次写入，也不会读到写了一半的 PNG。
+            var file = CacheFile(original, ModelFor(width));
+            var temp = file + ".part";
+            File.WriteAllBytes(temp, png);
+            File.Move(temp, file, overwrite: true);
         }
         catch
         {
