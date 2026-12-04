@@ -142,8 +142,12 @@ public partial class MangaDetailViewModel : ViewModelBase
                 : await LoadRemoteChaptersAsync().ConfigureAwait(true);
 
             Chapters.Clear();
+            var sequence = 1;
             foreach (var chapter in chapters)
             {
+                // 详情页与阅读器的章节按钮都按列表顺序编号（1、2、3…）：
+                // 服务端的 chapterNumber 在分季作品里会重复，直接显示会得到一排相同的数字。
+                chapter.SequenceNumber = sequence++;
                 Chapters.Add(chapter);
             }
 

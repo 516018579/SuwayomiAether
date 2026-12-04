@@ -790,7 +790,7 @@
                           Command="{CompiledBinding #ChapterPickerGrid.((vm:ReaderViewModel)DataContext).OpenChapterCommand}"
                           CommandParameter="{CompiledBinding}"
                           ToolTip.Tip="{CompiledBinding FullTitleHint}">
-                    <TextBlock Text="{CompiledBinding ShortNumber}" FontSize="11.5" FontWeight="SemiBold"
+                    <TextBlock Text="{CompiledBinding PickerNumber}" FontSize="11.5" FontWeight="SemiBold"
                                MaxWidth="36" TextTrimming="CharacterEllipsis"
                                HorizontalAlignment="Center" VerticalAlignment="Center" />
                   </arc:Button>
@@ -808,7 +808,7 @@
                           Command="{CompiledBinding #ChapterPickerList.((vm:ReaderViewModel)DataContext).OpenChapterCommand}"
                           CommandParameter="{CompiledBinding}">
                     <Grid ColumnDefinitions="Auto,*,Auto" Height="24" VerticalAlignment="Center">
-                      <arc:Badge Grid.Column="0" Content="{CompiledBinding NumberLabel}" Tone="Neutral" Size="Small"
+                      <arc:Badge Grid.Column="0" Content="{CompiledBinding PickerNumberLabel}" Tone="Neutral" Size="Small"
                                  MinWidth="46" VerticalAlignment="Center" />
                       <TextBlock Grid.Column="1" Margin="9,0,0,0" VerticalAlignment="Center"
                                  Text="{CompiledBinding PickerLine}" FontSize="12" TextTrimming="CharacterEllipsis" />

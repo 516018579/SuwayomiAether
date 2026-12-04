@@ -196,7 +196,7 @@
                             Command="{CompiledBinding $parent[UserControl].((vm:MangaDetailViewModel)DataContext).OpenChapterCommand}"
                             CommandParameter="{CompiledBinding}"
                             arc:Tooltip.Tip="{CompiledBinding FullTitleHint}">
-                  <TextBlock Text="{CompiledBinding ShortNumber}" FontSize="11.5" FontWeight="SemiBold"
+                  <TextBlock Text="{CompiledBinding PickerNumber}" FontSize="11.5" FontWeight="SemiBold"
                              MaxWidth="36" TextTrimming="CharacterEllipsis"
                              HorizontalAlignment="Center" VerticalAlignment="Center" />
                 </arc:Button>
@@ -223,7 +223,7 @@
                           Background="{arc:ArcDesignTokenResource SurfaceMuted}"
                           BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}">
                     <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="13">
-                      <arc:Badge Grid.Column="0" Tone="Neutral" Size="Small" Content="{CompiledBinding NumberLabel}"
+                      <arc:Badge Grid.Column="0" Tone="Neutral" Size="Small" Content="{CompiledBinding PickerNumberLabel}"
                                  VerticalAlignment="Center" IsVisible="{CompiledBinding ShowNumberBadge}" />
 
                       <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">

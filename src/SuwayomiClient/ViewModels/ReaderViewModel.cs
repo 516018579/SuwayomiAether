@@ -313,6 +313,14 @@ public partial class ReaderViewModel : ViewModelBase
         Manga = manga;
         _isFavorite = manga.InLibrary;
         _chapters = chapters.ToList();
+
+        // 选择器按列表顺序编号：服务端的 chapterNumber 在分季作品里会重复
+        // （「第2季01话」「第2季25话」的 chapterNumber 都是 2），
+        // 直接拿它当按钮文字会得到一排相同的数字。
+        for (var i = 0; i < _chapters.Count; i++)
+        {
+            _chapters[i].SequenceNumber = i + 1;
+        }
         _chapterIndex = Math.Clamp(chapterIndex, 0, Math.Max(0, _chapters.Count - 1));
         Chapter = _chapters.Count > 0 ? _chapters[_chapterIndex] : null;
 

@@ -1759,9 +1759,9 @@ public partial class ReaderView : UserControl
 
             var line = string.IsNullOrWhiteSpace(chapter.PickerLine) ? chapter.TitleLabel : chapter.PickerLine;
             builder.Append("{i:").Append(i)
-                .Append(",n:").Append(JsonText.Str(chapter.NumberLabel))
+                .Append(",n:").Append(JsonText.Str(chapter.PickerNumberLabel))
                 .Append(",t:").Append(JsonText.Str(line))
-                .Append(",s:").Append(JsonText.Str(chapter.ShortNumber))
+                .Append(",s:").Append(JsonText.Str(chapter.PickerNumber))
                 .Append(",h:").Append(JsonText.Str(chapter.FullTitleHint))
                 .Append(",r:").Append(chapter.HasProgress ? "1" : "0")
                 .Append(",c:").Append(ReferenceEquals(chapter, vm.Chapter) ? "1" : "0")

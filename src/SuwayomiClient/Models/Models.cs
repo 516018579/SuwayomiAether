@@ -236,6 +236,17 @@ public sealed class Chapter : CommunityToolkit.Mvvm.ComponentModel.ObservableObj
 
     public bool HasExtraTitle => ExtraTitle.Length > 0;
 
+    /// <summary>在所属作品章节列表里的序号（1 起）。阅读器打开时按列表顺序填好，
+    /// 章节选择器用它做「1、2、3…」的连续编号——服务端的 chapterNumber 在分季作品里
+    /// 会重复（如第二季每话都写 2），直接显示会得到一排相同的数字。</summary>
+    public int SequenceNumber { get; set; }
+
+    /// <summary>章节选择器方格里的编号：有列表序号时用序号，否则退回原始编号。</summary>
+    public string PickerNumber => SequenceNumber > 0 ? SequenceNumber.ToString() : ShortNumber;
+
+    /// <summary>章节选择器列表行里的编号，与方格保持一致。</summary>
+    public string PickerNumberLabel => SequenceNumber > 0 ? $"第 {SequenceNumber} 话" : NumberLabel;
+
     /// <summary>仅编号本身，用于阅读器章节选择器的方格视图。</summary>
     public string ShortNumber => ChapterNumber > 0
         ? ChapterNumber.ToString("0.##")
