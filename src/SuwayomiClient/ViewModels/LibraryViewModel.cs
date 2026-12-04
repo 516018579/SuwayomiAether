@@ -611,6 +611,7 @@ public partial class LibraryViewModel : ViewModelBase
                 await _shell.OpenHistoryAsync(new HistoryEntry
                 {
                     MangaId = row.MangaId,
+                    ChapterId = row.ChapterId,
                     Title = row.MangaTitle,
                     Cover = row.ThumbnailUrl,
                     ChapterNumber = row.ChapterNumber,

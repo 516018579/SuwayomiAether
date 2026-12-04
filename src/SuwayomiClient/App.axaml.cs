@@ -126,6 +126,7 @@ public partial class App : Application
                     await shell.OpenHistoryAsync(new HistoryEntry
                     {
                         MangaId = item.MangaId,
+                        ChapterId = item.ChapterId,
                         Title = item.MangaTitle,
                         Cover = item.ThumbnailUrl,
                         ChapterNumber = item.ChapterNumber,
