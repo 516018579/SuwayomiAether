@@ -641,31 +641,26 @@ public static class ImageCache
             if (File.Exists(file))
             {
                 var bytes = await File.ReadAllBytesAsync(file).ConfigureAwait(false);
-                var bmp = await Task.Run(() => Decode(bytes, decodeWidth)).ConfigureAwait(false);
-                if (bmp is not null)
+                // 缓存里躺着的可能是上次截断的半张图：结构对上才拿去解码。
+                if (IsCompleteImage(bytes))
                 {
-                    return bmp;
+                    var cached = await Task.Run(() => Decode(bytes, decodeWidth)).ConfigureAwait(false);
+                    if (cached is not null)
+                    {
+                        return cached;
+                    }
                 }
 
                 TryDelete(file);
             }
 
-            var data = await Http.GetByteArrayAsync(url).ConfigureAwait(false);
-            if (data.Length == 0)
+            var data = await DownloadCompleteAsync(url, CancellationToken.None).ConfigureAwait(false);
+            if (data is null || data.Length == 0)
             {
                 return null;
             }
 
-            try
-            {
-                System.IO.Directory.CreateDirectory(CacheDirectory);
-                await File.WriteAllBytesAsync(file, data).ConfigureAwait(false);
-            }
-            catch
-            {
-                // 磁盘缓存尽力而为
-            }
-
+            await WriteCacheFileAsync(file, data, CancellationToken.None).ConfigureAwait(false);
             return await Task.Run(() => Decode(data, decodeWidth)).ConfigureAwait(false);
         }
         catch
@@ -737,9 +732,10 @@ public static class ImageCache
             if (File.Exists(file))
             {
                 var cached = await File.ReadAllBytesAsync(file, ct).ConfigureAwait(false);
-                // 缓存里的字节先过一眼：源站出错时常常回一个 200 的错误页，这类内容一旦落盘，
-                // 之后每次打开都拿到同一份坏文件，只有带 r= 的重试才会把它清掉。
-                if (LooksLikeImage(cached))
+                // 缓存里的字节先过两关：源站出错时常常回一个 200 的错误页；连接被掐断时
+                // 又会把半张图当完整响应发下来——这两种一旦落盘，之后每次打开都拿到同一份
+                // 坏文件，只有带 r= 的重试才会把它清掉。
+                if (LooksLikeImage(cached) && IsCompleteImage(cached))
                 {
                     return cached;
                 }
@@ -752,22 +748,13 @@ public static class ImageCache
             // 缓存文件读不了就当作未命中。
         }
 
-        var data = await DownloadBytesAsync(source, ct).ConfigureAwait(false);
-        if (!LooksLikeImage(data))
+        var data = await DownloadCompleteAsync(source, ct).ConfigureAwait(false);
+        if (data is null || !LooksLikeImage(data))
         {
             return null;
         }
 
-        try
-        {
-            System.IO.Directory.CreateDirectory(CacheDirectory);
-            await File.WriteAllBytesAsync(file, data, ct).ConfigureAwait(false);
-        }
-        catch
-        {
-            // 磁盘缓存尽力而为
-        }
-
+        await WriteCacheFileAsync(file, data, ct).ConfigureAwait(false);
         return data;
     }
 
@@ -796,6 +783,135 @@ public static class ImageCache
 
         var first = bytes[i];
         return first != (byte)'<' && first != (byte)'{' && first != (byte)'[';
+    }
+
+    /// <summary>
+    /// 比 <see cref="LooksLikeImage"/> 更严的一关：确认这堆字节是不是「完整」的图片。
+    /// 图源（以及中转的服务器）常常在连接断掉时把半张图当成完整响应发下来，字节头
+    /// 是合法 PNG/JPEG，浏览器却只画得出上半截，剩下的永远空白。这里按容器的
+    /// 结束标记判定：PNG 要有 IEND，JPEG 要以 FFD9 收尾，GIF 以 0x3B 收尾，
+    /// WebP 的 RIFF 长度要和文件长度对上。认不出的格式放行，交给解码器。
+    /// </summary>
+    public static bool IsCompleteImage(byte[] bytes)
+    {
+        if (bytes.Length < 16)
+        {
+            return false;
+        }
+
+        if (bytes[0] == 0x89 && bytes[1] == (byte)'P' && bytes[2] == (byte)'N' && bytes[3] == (byte)'G')
+        {
+            return HasTail(bytes, PngEnd, 16);
+        }
+
+        if (bytes[0] == 0xFF && bytes[1] == 0xD8)
+        {
+            var end = bytes.Length - 1;
+            while (end > 1 && bytes[end] == 0x00)
+            {
+                end--;
+            }
+
+            return bytes[end] == 0xD9 && bytes[end - 1] == 0xFF;
+        }
+
+        if (bytes[0] == (byte)'G' && bytes[1] == (byte)'I' && bytes[2] == (byte)'F')
+        {
+            return bytes[^1] == 0x3B;
+        }
+
+        if (bytes[0] == (byte)'R' && bytes[1] == (byte)'I' && bytes[2] == (byte)'F' && bytes[3] == (byte)'F')
+        {
+            // 声明的长度比文件还长，说明尾部丢了；末尾多出来的填充字节可以不管。
+            var declared = BitConverter.ToInt32(bytes, 4) + 8L;
+            return declared <= bytes.Length;
+        }
+
+        return true;
+    }
+
+    private static readonly byte[] PngEnd = { 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82 };
+
+    private static bool HasTail(byte[] bytes, byte[] tail, int window)
+    {
+        var limit = Math.Max(0, bytes.Length - window);
+        for (var start = bytes.Length - tail.Length; start >= limit; start--)
+        {
+            var match = true;
+            for (var k = 0; k < tail.Length; k++)
+            {
+                if (bytes[start + k] != tail[k])
+                {
+                    match = false;
+                    break;
+                }
+            }
+
+            if (match)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// 先写临时文件再整体改名：调用方可能中途取消（换话、关页面），直接写目标文件
+    /// 会留下一个「头部合法、尾部缺失」的半张图，之后每次打开都只画得出上半截。
+    /// </summary>
+    private static async Task WriteCacheFileAsync(string file, byte[] data, CancellationToken ct)
+    {
+        try
+        {
+            System.IO.Directory.CreateDirectory(CacheDirectory);
+            var temp = file + ".part";
+            await File.WriteAllBytesAsync(temp, data, ct).ConfigureAwait(false);
+            File.Move(temp, file, overwrite: true);
+        }
+        catch
+        {
+            // 磁盘缓存尽力而为
+        }
+    }
+
+    /// <summary>取一张完整的图：图源偶发截断时重试几次，别把半张图写进缓存。</summary>
+    private static async Task<byte[]?> DownloadCompleteAsync(string url, CancellationToken ct, int attempts = 3)
+    {
+        for (var attempt = 1; attempt <= attempts; attempt++)
+        {
+            byte[] data;
+            try
+            {
+                data = await DownloadBytesAsync(url, ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch
+            {
+                if (attempt == attempts)
+                {
+                    return null;
+                }
+
+                await Task.Delay(200 * attempt, ct).ConfigureAwait(false);
+                continue;
+            }
+
+            if (IsCompleteImage(data))
+            {
+                return data;
+            }
+
+            if (attempt < attempts)
+            {
+                await Task.Delay(200 * attempt, ct).ConfigureAwait(false);
+            }
+        }
+
+        return null;
     }
 
     /// <summary>丢掉某一页的磁盘缓存，网页里的「重试」按钮据此重新下载。</summary>
@@ -841,7 +957,8 @@ public static class ImageCache
 
         if (source.StartsWith("http", StringComparison.OrdinalIgnoreCase))
         {
-            return await DownloadBytesAsync(source, ct).ConfigureAwait(false);
+            var remote = await DownloadCompleteAsync(source, ct).ConfigureAwait(false);
+            return remote;
         }
 
         return null;
