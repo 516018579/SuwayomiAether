@@ -1048,11 +1048,23 @@ builder.Append("transform:translateX(-50%);white-space:nowrap;}\n");
       preImg[k] = im;
     }
   }
+  // 预取窗口顶到文档末尾时，说明「下一页就是下一话」——早点让宿主把下一话接进来，
+  // 等读者真滚到底再取就来不及了（这正是「滚到末尾空一屏」的来源）。
+  var moreAskedFor = -1;
+  function maybeAskMore(horizon) {
+    if (horizon < list.length - 2) { return; }
+    if (moreAskedFor === list.length) { return; }
+    moreAskedFor = list.length;
+    send({ t: 'end' });
+  }
+
   function prefetchAhead(from, to) {
-    for (var k = Math.max(0, from); k <= Math.min(to, list.length - 1); k++) {
+    var last = Math.min(to, list.length - 1);
+    for (var k = Math.max(0, from); k <= last; k++) {
       if (preImg[k] || preQueue.indexOf(k) >= 0) { continue; }
       preQueue.push(k);
     }
+    maybeAskMore(to);
     pumpPrefetch();
   }
 
