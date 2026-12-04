@@ -206,6 +206,7 @@ public partial class MainWindowViewModel : ViewModelBase
     /// 启动参数直接进阅读器时为空，返回时兜底回详情页。
     /// </summary>
     private ViewModelBase? _readerOrigin;
+    private ReaderViewModel? _activeReader;
 
     private ViewModelBase PageFor(string key) => key switch
     {
@@ -315,6 +316,7 @@ public partial class MainWindowViewModel : ViewModelBase
         // 记下进阅读器之前在哪一页，返回按钮要原路返回。
         _readerOrigin = Current;
         var reader = new ReaderViewModel(this, manga, chapters, index);
+        _activeReader = reader;
         Current = reader;
         _ = reader.LoadAsync();
         // 先进阅读器、再收侧栏：进入时阅读器是从「带侧栏」的宽度平滑展开到全屏，
@@ -449,6 +451,8 @@ public partial class MainWindowViewModel : ViewModelBase
                 }
 
                 _readerOrigin = null;
+
+                _activeReader = null;
                 // 先让目标页在全屏布局里淡入，等阅读器淡得差不多了再收回侧栏与标题栏。
                 await Task.Delay(ChromeTransitionDelay).ConfigureAwait(true);
                 if (ReferenceEquals(Current, target))
@@ -491,6 +495,8 @@ public partial class MainWindowViewModel : ViewModelBase
             }
 
             _readerOrigin = null;
+
+            _activeReader = null;
             // 新建详情页而不是复用进阅读器前的那份：读了几话之后进度变了，
             // 重新加载才能把最新进度和章节列表显示出来。
             OpenManga(reader.Manga, restoreChrome: false);
@@ -516,12 +522,18 @@ public partial class MainWindowViewModel : ViewModelBase
         }
     }
 
+    /// <summary>设置页改了超分开关后，让已经打开的阅读器立刻同步（工具栏按钮、网页脚本、排队）。</summary>
+    public void RefreshOpenReader() => _activeReader?.ReloadSuperResolutionSettings();
+
     public void ApplySettings(AppSettings settings, bool rebindModels = true)
     {
         Settings = settings;
         Translator.UpdateSettings(settings.Ai);
         Services.Ocr.LocalOcr.Configure(settings.Ai.OcrMaxConcurrency, settings.Ai.AutoOcrLanguage);
         SettingsStore.Save(settings);
+
+        // 设置页可能刚改过超分开关：已经打开的阅读器要立刻跟着变。
+        RefreshOpenReader();
 
         _api.Configure(settings.ServerUrl, settings.Username, settings.Password);
         OnPropertyChanged(nameof(Settings));

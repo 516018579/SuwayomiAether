@@ -24,7 +24,7 @@ public partial class ReaderPage : ViewModelBase, ITrackCell
         Index = index;
         Source = source;
         IsDemo = isDemo;
-        _cached = ImageCache.HasCached(source, 1600);
+        // 同 StripPage：轨道只反映本次阅读的预加载状态，不拿旧磁盘缓存预置。
     }
 
     public int Index { get; }
@@ -939,6 +939,22 @@ public partial class ReaderViewModel : ViewModelBase
     }
 
     /// <summary>
+    /// 设置页里拨了「自动开启超分」／换了挡位时，已经打开的阅读器要立刻跟上：
+    /// 同步推理入口、通知工具栏与网页脚本，并把窗口里的页面重新排队。
+    /// </summary>
+    public void ReloadSuperResolutionSettings()
+    {
+        ApplySuperResolutionSettings();
+        OnPropertyChanged(nameof(CanSuperResolution));
+        OnPropertyChanged(nameof(IsSuperResolutionOff));
+        OnPropertyChanged(nameof(IsSuperResolutionAuto));
+        OnPropertyChanged(nameof(IsSuperResolutionBalanced));
+        OnPropertyChanged(nameof(IsSuperResolutionLow));
+        OnPropertyChanged(nameof(SuperResolutionMenuLabel));
+        RefreshSuperResolutionPages();
+    }
+
+    /// <summary>
     /// 原生渲染：只给当前视口前后的页面排队超分（一页约 5 秒，预加载的二十页全排队
     /// 会把 CPU 占满好几秒）；换挡位时先把旧挡位的升级图全部退回原图。
     /// </summary>
@@ -1162,6 +1178,7 @@ public partial class ReaderViewModel : ViewModelBase
     /// </summary>
     public void MarkWebPageLoaded(int stripIndex)
     {
+
         if (stripIndex < 0 || stripIndex >= Strip.Count)
         {
             return;
@@ -2123,12 +2140,17 @@ public partial class ReaderViewModel : ViewModelBase
             var page = Strip[i];
             tasks.Add(LoadWithGateAsync(async () =>
             {
-                await ImageCache.ReadCachedBytesAsync(page.Source).ConfigureAwait(true);
+                var bytes = await ImageCache.ReadCachedBytesAsync(page.Source).ConfigureAwait(true);
 
-                // 字节落到本地缓存就算这一页预加载完成：底部轨道要立刻点亮它。
+                // 字节真的落到本地缓存才算这一页预加载完成：底部轨道要立刻点亮它。
                 // 网页真正的取图发生在浏览器发 /p/ 的时候，如果只等那一步，
                 // 轨道显示的「已加载」会比实际预加载慢半拍以上，读者看着就是进度条不动。
-                page.MarkLoaded();
+                // 取失败（null）时绝不能点亮：否则轨道会显示成「已预加载」，
+                // 可那一页其实既没进缓存、浏览器也没取到。
+                if (bytes is { Length: > 0 })
+                {
+                    page.MarkLoaded();
+                }
             }));
         }
 
@@ -4047,6 +4069,10 @@ public partial class ReaderViewModel : ViewModelBase
         _chapterIndex = target;
         _resumeChapterProgress = false;
         _pendingResumePage = -1;
+        // 换话瞬间把「当前页」归零：条带重建前后会各同步一次网页文档，
+        // 若这里还留着上一话的页码，新一话就会从上一话停下的地方打开，
+        // 浏览器也照那个位置往下取图（看起来就是「预加载了上一话进度之后的页数」）。
+        _activeStripIndex = 0;
         Chapter = _chapters[target];
         SyncCurrentChapter();
         OnPropertyChanged(nameof(Chapter));

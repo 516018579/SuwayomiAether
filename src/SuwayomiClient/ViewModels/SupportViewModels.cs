@@ -953,6 +953,31 @@ public partial class SettingsViewModel : ViewModelBase
     [ObservableProperty]
     private bool _superResolutionEnabled;
 
+    /// <summary>
+    /// 拨一下开关就此生效：不用再点「保存并应用」，阅读器里立刻出现/收起超分按钮。
+    /// 设置页保存时本来也会写回，这里只是把「开关 = 立即生效」的直觉补齐。
+    /// </summary>
+    partial void OnSuperResolutionEnabledChanged(bool value)
+    {
+        var reader = _shell.Settings.Reader;
+        reader.SuperResolution = value;
+        if (value && string.IsNullOrWhiteSpace(reader.SuperResolutionTier))
+        {
+            reader.SuperResolutionTier = SuperResolution.TierAuto;
+        }
+
+        SettingsStore.Save(_shell.Settings);
+        SuperResolution.Enabled = value;
+        if (value)
+        {
+            SuperResolution.Tier = string.IsNullOrWhiteSpace(reader.SuperResolutionTier)
+                ? SuperResolution.TierAuto
+                : reader.SuperResolutionTier;
+        }
+
+        _shell.RefreshOpenReader();
+    }
+
     [ObservableProperty]
     private string _ocrLanguage = "auto";
 
