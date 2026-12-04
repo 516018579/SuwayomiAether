@@ -1053,4 +1053,77 @@ public static class ImageCache
 
         return null;
     }
+
+    /// <summary>
+    /// 只读文件头拿像素尺寸，不解码整幅图。网页渲染没有 Avalonia 位图可量，
+    /// 排版又需要真实宽高比，所以预取到字节后就在这里量一次。
+    /// 认不出格式返回 false，调用方沿用已知比例或占位比例。
+    /// </summary>
+    public static bool TryReadPixelSize(byte[] bytes, out int width, out int height)
+    {
+        width = 0;
+        height = 0;
+        if (bytes.Length < 26)
+        {
+            return false;
+        }
+
+        // PNG：IHDR 紧跟在 8 字节签名之后，宽高各 4 字节大端。
+        if (bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47)
+        {
+            width = (bytes[16] << 24) | (bytes[17] << 16) | (bytes[18] << 8) | bytes[19];
+            height = (bytes[20] << 24) | (bytes[21] << 16) | (bytes[22] << 8) | bytes[23];
+            return width > 0 && height > 0;
+        }
+
+        // JPEG：扫到 SOFn 段取宽高。
+        if (bytes[0] == 0xFF && bytes[1] == 0xD8)
+        {
+            var i = 2;
+            while (i + 9 < bytes.Length)
+            {
+                if (bytes[i] != 0xFF)
+                {
+                    i++;
+                    continue;
+                }
+
+                var marker = bytes[i + 1];
+                if (marker == 0xD8 || marker == 0x01 || (marker >= 0xD0 && marker <= 0xD7))
+                {
+                    i += 2;
+                    continue;
+                }
+
+                var length = (bytes[i + 2] << 8) | bytes[i + 3];
+                if (marker >= 0xC0 && marker <= 0xCF && marker != 0xC4 && marker != 0xC8 && marker != 0xCC)
+                {
+                    height = (bytes[i + 5] << 8) | bytes[i + 6];
+                    width = (bytes[i + 7] << 8) | bytes[i + 8];
+                    return width > 0 && height > 0;
+                }
+
+                if (length < 2)
+                {
+                    return false;
+                }
+
+                i += 2 + length;
+            }
+
+            return false;
+        }
+
+        // WebP：只有 VP8X（扩展格式）头部直接写宽高；VP8/VP8L 要先解码流，放弃。
+        if (bytes[0] == (byte)'R' && bytes[1] == (byte)'I' && bytes[2] == (byte)'F' && bytes[3] == (byte)'F'
+            && bytes[8] == (byte)'W' && bytes[9] == (byte)'E' && bytes[10] == (byte)'B' && bytes[11] == (byte)'P'
+            && bytes[12] == (byte)'V' && bytes[13] == (byte)'P' && bytes[14] == (byte)'8' && bytes[15] == (byte)'X')
+        {
+            width = (bytes[24] | (bytes[25] << 8) | (bytes[26] << 16)) + 1;
+            height = (bytes[27] | (bytes[28] << 8) | (bytes[29] << 16)) + 1;
+            return width > 0 && height > 0;
+        }
+
+        return false;
+    }
 }

@@ -1647,6 +1647,21 @@ public partial class ReaderView : UserControl
     }
 
     /// <summary>浏览器取走了一页的字节：底部轨道把这一格点亮成「已加载」。</summary>
+    /// <summary>
+    /// 预加载阶段从文件头量出的真实宽高比：网页排版立刻用它撑高度。
+    /// 这样读者滚到这一页时，图片解码不会再改一次盒子高度。
+    /// </summary>
+    private void OnWebPageAspectKnown(int stripIndex, double aspect)
+    {
+        if (!Vm?.IsWebtoon ?? true || aspect <= 0.01)
+        {
+            return;
+        }
+
+        var text = aspect.ToString("0.#####", System.Globalization.CultureInfo.InvariantCulture);
+        _ = TryInvokeWebAsync($"window.__aspect && window.__aspect({stripIndex}, {text});");
+    }
+
     private void OnWebPageServed(int index, long generation, string source)
     {
         // 这个回调在 HTTP 处理线程上触发，不能直接读 Vm（Avalonia 属性跨线程访问会抛
@@ -1996,6 +2011,7 @@ public partial class ReaderView : UserControl
             _vm.WebPickerRequested -= PushWebPicker;
             _vm.Strip.CollectionChanged -= OnStripChanged;
             _vm.ShotOverlays.CollectionChanged -= OnShotOverlaysChanged;
+            _vm.PageAspectKnown -= OnWebPageAspectKnown;
             foreach (var page in _hookedPages)
             {
                 page.ImageLoaded -= OnStripPageImageLoaded;
@@ -2013,6 +2029,7 @@ public partial class ReaderView : UserControl
             _vm.WebPickerRequested += PushWebPicker;
             _vm.Strip.CollectionChanged += OnStripChanged;
             _vm.ShotOverlays.CollectionChanged += OnShotOverlaysChanged;
+            _vm.PageAspectKnown += OnWebPageAspectKnown;
             _vm.ResumeHandler = ResumeToPageAsync;
         }
 
@@ -2605,6 +2622,13 @@ public partial class ReaderView : UserControl
 
         if (e.PropertyName == nameof(ReaderViewModel.IsJumping) && _vm is { IsJumping: false } ready)
         {
+            // 章节数据已经落地：网页里那张遮罩不管是被 forced 钉住的还是卡在没图可加载的
+            // 空文档上，都在这里无条件收回，避免「加载动画一直转」。
+            if (_webView is { } readyWeb)
+            {
+                _ = TryInvokeWebAsync("window.__loadOff && window.__loadOff();", readyWeb);
+            }
+
             ready.IsChromeVisible = true;
             ApplyChrome(forceShow: true);
             ArmIdleTimer(ready);

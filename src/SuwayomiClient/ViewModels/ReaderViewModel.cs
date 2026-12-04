@@ -578,6 +578,12 @@ public partial class ReaderViewModel : ViewModelBase
     /// </summary>
     public event Action? WebPickerRequested;
 
+    /// <summary>
+    /// 预加载时从文件头量出了某一页的真实宽高比。网页渲染没有宿主位图可量，
+    /// 排版全靠这个值，收到后要立刻推给内嵌页面（下标是条带下标）。
+    /// </summary>
+    public event Action<int, double>? PageAspectKnown;
+
     private bool _chapterPickerOpening;
 
     partial void OnIsChapterPickerOpenChanged(bool value)
@@ -2192,6 +2198,18 @@ public partial class ReaderViewModel : ViewModelBase
                 if (bytes is { Length: > 0 })
                 {
                     page.MarkLoaded();
+
+                    // 真实宽高比在字节到手的这一刻就能从文件头读出来。网页排版靠它
+                    // 撑高度，早一步送到，读者滚过去时就不会再为「占位比例→真实比例」跳动。
+                    if (ImageCache.TryReadPixelSize(bytes, out var width, out var height))
+                    {
+                        var aspect = (double)width / height;
+                        if (Math.Abs(aspect - page.Aspect) > 0.002)
+                        {
+                            page.ApplyKnownAspect(aspect);
+                            PageAspectKnown?.Invoke(i, aspect);
+                        }
+                    }
 
                     // 超分开着的时候，预加载的每一页都要顺带把 2× 图算出来（结果落 data/sr）。
                     // 只在上屏那一刻才算，读者就会滚一页等一页；这里让推理跟着预加载走。

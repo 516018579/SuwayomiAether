@@ -945,12 +945,20 @@ builder.Append("transform:translateX(-50%);white-space:nowrap;}\n");
     // 兜底：图源卡死时不能让遮罩一直盖着，20 秒后无论如何交给页面自己收。
     clearTimeout(loadGuard);
     if (on) {
-      loadGuard = setTimeout(function () { loadForced = false; window.__load(false); }, 20000);
+      loadGuard = setTimeout(function () { loadForced = false; window.__load(false); }, 12000);
     }
     if (text) { var tx = loadEl.querySelector('.tx'); if (tx) { tx.textContent = text; } }
     if (on) { loadEl.classList.add('on'); } else { loadEl.classList.remove('on'); }
   };
   // 页面自己的遮罩：新文档在第一张图到达时撤掉，宿主按下的时候不动。
+  // 宿主那边「这一章已经落地」时强制收回遮罩：换章后如果一张图都没触发 load
+  // （全命中缓存、或者图源一直没回），__loadDone 的「forced 优先」会让遮罩一直挂着。
+  window.__loadOff = function () {
+    loadForced = false;
+    clearTimeout(loadGuard);
+    if (loadEl) { loadEl.classList.remove('on'); }
+  };
+
   window.__loadDone = function () {
     if (loadForced) { return; }
     window.__load(false);
@@ -1044,8 +1052,9 @@ builder.Append("transform:translateX(-50%);white-space:nowrap;}\n");
 
     var img = document.createElement('img');
     img.loading = 'eager';
-    // auto 前缀：解码前按占位比例撑高度，解码后浏览器自己换成图片真比例铺满整列。
-    img.style.aspectRatio = 'auto ' + ratio(k);
+    // 只用比例、不写 auto：盒子高度由比例算，图片用 object-fit:contain 铺进去。
+    // 写 auto 的话解码后浏览器会用图片真比例换掉盒子高度，读者正好在这一屏就会看到跳。
+    img.style.aspectRatio = String(ratio(k));
     var firstUrl = pageSrc(k);
     img.setAttribute('data-src', firstUrl);
     img.src = firstUrl;
@@ -1178,7 +1187,6 @@ builder.Append("transform:translateX(-50%);white-space:nowrap;}\n");
     var bottom = indexAt(rootEl.scrollTop + rootEl.clientHeight);
     armRevisit(top, Math.min(bottom, list.length - 1));
   }
-
 
   // 一页的翻译气泡层：气泡按归一化矩形定位，字号随气泡高度自适应。
   function makeTr(k) {
@@ -1689,28 +1697,50 @@ builder.Append("transform:translateX(-50%);white-space:nowrap;}\n");
     }
   }
 
-  // 图片落地：比例和预留的不一致时改正这一页、同时把视口上方的高度变化补进滚动位置，
-  // 否则读者正在看的那一页会被顶走。这里只改样式不动 DOM，避免重建节点造成闪烁。
+  // 改某一页的比例。视口上方的高度变化补进滚动位置，别把读者正在看的那一屏顶走。
+  // 量的是改动前后的真实盒子高度，所以重复调用时差值自然为 0，不会叠加。
+  function applyAspect(k, a) {
+    var box = viewEl.querySelector('.pg[data-i="' + k + '"]');
+    var img = box ? box.querySelector('img') : null;
+    var h0 = box ? box.offsetHeight : 0;
+    var c0 = cum[winStart] || 0;
+    var y0 = rootEl.scrollTop;
+    list[k].a = a;
+    recompute();
+    // 盒子高度由比例决定：比例一改，页面在文档里也不会等解码再变一次大小。
+    if (img) { img.style.aspectRatio = String(a); }
+    updateSpacers();
+    var c1 = cum[winStart] || 0;
+    if (box) {
+      var h1 = box.offsetHeight;
+      // 盒子顶边压在视口上方时，它变高变矮会把下面的内容顶走，按差值补回来。
+      if (h0 !== h1 && box.getBoundingClientRect().top <= 0.5) {
+        rootEl.scrollTop = y0 + (h1 - h0);
+      }
+    } else if (k < winStart && c1 !== c0) {
+      // 页不在文档里、又在视口上方：高度变化只体现在顶部占空块上。
+      rootEl.scrollTop = y0 + (c1 - c0);
+    }
+  }
+
+  // 图片落地：比例和预留的不一致时改正这一页。这里只改样式不动 DOM，避免重建节点造成闪烁。
   function learnSize(k, img) {
     if (!img.naturalWidth || !img.naturalHeight) { return; }
     var a = img.naturalWidth / img.naturalHeight;
     if (a > 0.01 && Math.abs(a - ratio(k)) > 0.002) {
-      var y = rootEl.scrollTop;
-      var before = indexAt(y);
-      var oldH = heightOf(k);
-      list[k].a = a;
-      recompute();
-      // 铺满整列本身由 CSS 的「auto <占位比例>」负责（解码后浏览器自动用真比例），
-      // 这里只把比例同步给占位/占空块的高度计算，不需要再靠 JS 纠正宽度。
-      img.style.aspectRatio = 'auto ' + a;
-      // 只有改动发生在视口上方（严格在视口顶部那一页之前）才需要补位置：
-      // 顶部那一页自己变高变矮不影响它自己的起点。
-      if (k < before) { rootEl.scrollTop = y + (heightOf(k) - oldH); }
-      updateSpacers();
+      applyAspect(k, a);
     }
     send({ t: 'size', i: k, w: img.naturalWidth, h: img.naturalHeight });
     queue();
   }
+
+  // 宿主预加载时从文件头量出的真实比例：先替这一页把高度撑对，
+  // 读者滚过来时解码就不会再改一次盒子高度，条带也就不会为它跳动。
+  window.__aspect = function (k, a) {
+    if (!(k >= 0) || k >= list.length || !(a > 0.01)) { return; }
+    if (Math.abs(a - ratio(k)) <= 0.002) { return; }
+    applyAspect(k, Number(a));
+  };
 
   function updateSpacers() {
     if (!list.length) {
