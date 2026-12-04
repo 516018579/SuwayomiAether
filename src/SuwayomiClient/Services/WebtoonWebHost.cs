@@ -1028,7 +1028,7 @@ builder.Append("transform:translateX(-50%);white-space:nowrap;}\n");
 
   // 视口外再往前预取一截：预取用的 Image 脱离文档，窗口把页面节点裁掉也不会中断它。
   // 这是「滚得比取图快」时不再看到空白的兜底（宿主那边还会把磁盘缓存一起预热）。
-  var PRE_AHEAD = 12;
+  var PRE_AHEAD = 20;
   var preImg = {};
   function prefetchAhead(from, to) {
     for (var k = Math.max(0, from); k <= Math.min(to, list.length - 1); k++) {
@@ -1779,8 +1779,8 @@ builder.Append("transform:translateX(-50%);white-space:nowrap;}\n");
     }
 
     var i = indexAt(rootEl.scrollTop);
-    var lo = Math.max(0, i - 4);
-    var hi = Math.min(list.length - 1, i + 8);
+    var lo = Math.max(0, i - 6);
+    var hi = Math.min(list.length - 1, i + 12);
 
     // 先给「马上要看到」的页排上脱离文档的预取，再决定窗口。
     prefetchAhead(i + 1, i + PRE_AHEAD);
@@ -2374,7 +2374,14 @@ builder.Append("transform:translateX(-50%);white-space:nowrap;}\n");
     }, 120);
   });
 
-  window.addEventListener('scroll', function () { queue(); checkEnd(); }, { passive: true });
+  window.addEventListener('scroll', function () {
+    // 滚动当下就把前面一截排进预取队列：raf 里的 render 要等一帧，快速滚动时
+    // 那一帧往往已经错过好几页，图片就来不及落地（看到空白，再滚一点才出现）。
+    var now = indexAt(rootEl.scrollTop);
+    prefetchAhead(now + 1, now + PRE_AHEAD);
+    queue();
+    checkEnd();
+  }, { passive: true });
 
   // 键盘焦点在网页里时，按键由浏览器处理：这里把阅读器自己的快捷键送回宿主。
   document.addEventListener('keydown', function (e) {
