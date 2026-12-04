@@ -33,6 +33,10 @@
     <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.0" />
     <PackageReference Include="Avalonia.Controls.WebView" Version="12.1.2" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+    <PackageReference Include="AnimeJaNaiSharp.Core" Version="2.0.1" />
+    <PackageReference Include="AnimeJaNaiSharp.HDV3Compact" Version="2.0.1" />
+    <PackageReference Include="AnimeJaNaiSharp.SDV1Beta34Compact" Version="2.0.1" />
+    <PackageReference Include="SkiaSharp" Version="3.119.4" />
     <PackageReference Include="TinyPinyin.Net" Version="1.0.2" />
     <!-- 本地 OCR：纯 C# 推理（SS.PaddleOCR，源码在 D:\Project\SimdPaddleOCR），模型全部内嵌在模型包里。 -->
     <PackageReference Include="SS.PaddleOCR" Version="1.0.2" />

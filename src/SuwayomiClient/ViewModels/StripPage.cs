@@ -93,6 +93,55 @@ public partial class StripPage : ObservableObject, ITrackCell
     private Bitmap? _image;
     private bool _cached;
 
+    /// <summary>
+    /// 2x 超分后的位图。它和 <see cref="Image"/> 宽高比一致，所以换上来不会让页面改高；
+    /// 没有就画原图（首帧先出原图，超分完成后原位替换）。
+    /// </summary>
+    [ObservableProperty]
+    private Bitmap? _upgradedImage;
+
+    private bool _upgrading;
+
+    /// <summary>
+    /// 阅读器是否允许给这一页排超分。只有当前视口前后几页会被点亮，
+    /// 预加载出来的其余页面保持 false，免得一开超分就把整话二十页排队推理。
+    /// </summary>
+    public bool SuperResolutionWanted { get; set; }
+
+    /// <summary>丢掉已升级的位图（关掉超分或换挡位时用），回到原图显示。</summary>
+    public void DropUpgraded()
+    {
+        UpgradedImage = null;
+    }
+
+    /// <summary>页面实际绘制的位图：超分完成用 2x，否则用原图。</summary>
+    public Bitmap? DisplayImage => UpgradedImage ?? Image;
+
+    partial void OnUpgradedImageChanged(Bitmap? value) => OnPropertyChanged(nameof(DisplayImage));
+
+    /// <summary>后台跑 2x 超分，完成后原位换图；失败或越界就静默保留原图。</summary>
+    public async Task EnsureUpgradedAsync()
+    {
+        if (Image is null || UpgradedImage is not null || _upgrading || !SuperResolution.Enabled)
+        {
+            return;
+        }
+
+        _upgrading = true;
+        try
+        {
+            var bitmap = await SuperResolution.GetUpgradedBitmapAsync(Source, 1600).ConfigureAwait(true);
+            if (bitmap is not null && Image is not null)
+            {
+                UpgradedImage = bitmap;
+            }
+        }
+        finally
+        {
+            _upgrading = false;
+        }
+    }
+
     [ObservableProperty]
     private double _aspect = 0.695;
 
@@ -178,6 +227,14 @@ public partial class StripPage : ObservableObject, ITrackCell
 
         OnPropertyChanged(nameof(HasImage));
         OnPropertyChanged(nameof(IsCached));
+        OnPropertyChanged(nameof(DisplayImage));
+
+        // 原图到位、且这一页在超分窗口内，才排进后台推理队列：
+        // 读者看到的先是原图，几秒后同一位置换成 2x。
+        if (SuperResolutionWanted)
+        {
+            _ = EnsureUpgradedAsync();
+        }
     }
 
     /// <summary>

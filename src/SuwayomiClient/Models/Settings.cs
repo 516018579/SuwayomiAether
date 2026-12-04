@@ -335,6 +335,19 @@ public sealed class ReaderSettings
     /// </summary>
     public string WebtoonRenderer { get; set; } = "native";
 
+    /// <summary>
+    /// 阅读时对页面做 2× 动漫超分（AnimeJaNaiSharp 纯托管推理）。默认关闭：本机一页
+    /// 1088x1788 约需 5 秒，所以打开后页面先显示原图，后台串行超分完成再原位换成 2x 图，
+    /// 宽高比不变、不会跳版。
+    /// </summary>
+    public bool SuperResolution { get; set; }
+
+    /// <summary>
+    /// 超分挡位：`auto` 按源图宽度自动选模型（低于 1000 用低分模型），
+    /// `balanced` 固定均衡模型（HD V3 Compact），`low` 固定低分模型（SD V1beta34 Compact）。
+    /// </summary>
+    public string SuperResolutionTier { get; set; } = "auto";
+
     public ReaderSettings Clone() => (ReaderSettings)MemberwiseClone();
 }
 

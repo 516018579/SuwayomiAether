@@ -212,6 +212,14 @@
                         HorizontalAlignment="Left" />
 
             <StackPanel Spacing="4" HorizontalAlignment="Left">
+              <arc:Switch Content="自动开启超分" IsChecked="{CompiledBinding SuperResolutionEnabled, Mode=TwoWay}"
+                          HorizontalAlignment="Left" />
+              <TextBlock Classes="micro" Width="520" TextWrapping="Wrap"
+                         Foreground="{arc:ArcDesignTokenResource TextMuted}"
+                         Text="阅读时用 AnimeJaNai 把页面放大 2x（纯托管推理，模型随安装包内置）。一页约 5 秒：先显示原图，后台算完原位换成清晰版；打开后阅读器右下角可切换 自动 / 均衡 / 低分。" />
+            </StackPanel>
+
+            <StackPanel Spacing="4" HorizontalAlignment="Left">
               <arc:Switch Content="低内存渲染（软件渲染）" IsChecked="{CompiledBinding LowMemoryRendering, Mode=TwoWay}"
                           HorizontalAlignment="Left" />
               <TextBlock Classes="micro" Width="520" TextWrapping="Wrap"

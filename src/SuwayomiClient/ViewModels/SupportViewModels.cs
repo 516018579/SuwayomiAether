@@ -949,6 +949,10 @@ public partial class SettingsViewModel : ViewModelBase
     [ObservableProperty]
     private bool _useLocalOcr = true;
 
+    /// <summary>阅读时是否对页面做 2x 超分（AnimeJaNaiSharp）。阅读器工具栏的挡位按钮只在它打开时出现。</summary>
+    [ObservableProperty]
+    private bool _superResolutionEnabled;
+
     [ObservableProperty]
     private string _ocrLanguage = "auto";
 
@@ -1067,6 +1071,7 @@ public partial class SettingsViewModel : ViewModelBase
         TargetLanguage = s.Ai.TargetLanguage;
         SourceLanguage = s.Ai.SourceLanguage;
         PreloadCountText = s.Reader.PreloadCount <= 0 ? string.Empty : s.Reader.PreloadCount.ToString(CultureInfo.InvariantCulture);
+        SuperResolutionEnabled = s.Reader.SuperResolution;
         UseLocalOcr = s.Ai.UseLocalOcr;
         OcrLanguage = string.IsNullOrWhiteSpace(s.Ai.OcrLanguage) ? "auto" : s.Ai.OcrLanguage;
         AutoOcrFirst = string.Equals(s.Ai.AutoOcrLanguage, "zh", StringComparison.OrdinalIgnoreCase) ? "中英日" : "韩文";
@@ -1120,6 +1125,7 @@ public partial class SettingsViewModel : ViewModelBase
         s.Ai.TargetLanguage = TargetLanguage;
         s.Ai.SourceLanguage = SourceLanguage;
         s.Reader.PreloadCount = ParsePreloadCount();
+        s.Reader.SuperResolution = SuperResolutionEnabled;
         s.Ai.UseLocalOcr = UseLocalOcr;
         s.Ai.OcrLanguage = string.IsNullOrWhiteSpace(OcrLanguage) ? "auto" : OcrLanguage;
         s.Ai.AutoOcrLanguage = AutoOcrFirst == "中英日" ? "zh" : "ko";
