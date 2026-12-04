@@ -72,7 +72,9 @@ public partial class StripPage : ObservableObject, ITrackCell
         Chapter = chapter;
         PageIndex = pageIndex;
         Source = source;
-        _cached = ImageCache.HasCached(source, 1600);
+        // 这里故意不拿磁盘缓存来预置「已加载」：底部轨道的点亮状态表示
+        // 「本次阅读已经预加载/取过这一页」，不是「磁盘上恰好还留着上次的缓存」。
+        // 否则换话之后，很久以前读过的页也会整段亮着，看起来像已经预加载。
 
         if (KnownAspects.TryGetValue(source, out var known))
         {

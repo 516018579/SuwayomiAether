@@ -375,7 +375,22 @@ public static class ImageCache
 
         try
         {
-            return File.Exists(CachePath(source));
+            var file = CachePath(source);
+            if (!File.Exists(file))
+            {
+                return false;
+            }
+
+            // 磁盘上躺着半张图（上次连接断掉留下的）时不能算「已缓存」：
+            // 轨道会把它点亮成已加载，浏览器取图却发现是坏的，读者看到的就是
+            // 「格子亮着、图片空白」。校验失败顺手删掉，下次取图自然重新下载。
+            if (!IsCompleteImageFile(file))
+            {
+                TryDelete(file);
+                return false;
+            }
+
+            return true;
         }
         catch
         {
@@ -829,6 +844,81 @@ public static class ImageCache
 
         return true;
     }
+
+    /// <summary>
+    /// 磁盘缓存的完整性抽查：只读文件头 16 字节和尾部 64 字节，不解码、不整读，
+    /// 结果按「路径 + 长度 + 修改时间」记住，轨道每次推状态都能便宜地调用。
+    /// </summary>
+    private static bool IsCompleteImageFile(string path)
+    {
+        try
+        {
+            var info = new FileInfo(path);
+            if (!info.Exists || info.Length < 16)
+            {
+                return false;
+            }
+
+            var stamp = (info.Length, info.LastWriteTimeUtc);
+            if (CacheCheck.TryGetValue(path, out var known) && known.Stamp == stamp)
+            {
+                return known.Ok;
+            }
+
+            var ok = ProbeCompleteFile(path, info.Length);
+            CacheCheck[path] = (stamp, ok);
+            return ok;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static bool ProbeCompleteFile(string path, long length)
+    {
+        using var stream = File.OpenRead(path);
+        Span<byte> head = stackalloc byte[16];
+        var read = stream.ReadAtLeast(head, head.Length, throwOnEndOfStream: false);
+        if (read < 16)
+        {
+            return false;
+        }
+
+        var tailLength = (int)Math.Min(64, length);
+        var tail = new byte[tailLength];
+        stream.Seek(-tailLength, SeekOrigin.End);
+        stream.ReadExactly(tail);
+
+        if (head[0] == 0x89 && head[1] == (byte)'P' && head[2] == (byte)'N' && head[3] == (byte)'G')
+        {
+            return HasTail(tail, PngEnd, 32);
+        }
+
+        if (head[0] == 0xFF && head[1] == 0xD8)
+        {
+            return HasTail(tail, JpegEnd, 16);
+        }
+
+        if (head[0] == (byte)'G' && head[1] == (byte)'I' && head[2] == (byte)'F')
+        {
+            return tail[^1] == 0x3B;
+        }
+
+        if (head[0] == (byte)'R' && head[1] == (byte)'I' && head[2] == (byte)'F' && head[3] == (byte)'F')
+        {
+            var declared = BitConverter.ToInt32(head[4..8]) + 8L;
+            return declared <= length;
+        }
+
+        return true;
+    }
+
+    private static readonly byte[] JpegEnd = { 0xFF, 0xD9 };
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<
+        string,
+        ((long Length, DateTime Write) Stamp, bool Ok)> CacheCheck = new();
 
     private static readonly byte[] PngEnd = { 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82 };
 

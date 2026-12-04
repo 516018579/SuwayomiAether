@@ -746,14 +746,20 @@ public partial class ReaderView : UserControl
             {
                 if (vm.Strip[index].ChapterIndex != trackChapter)
                 {
+                    // 轨道可能还属于上一话（换话时条带先换、轨道后重建）：
+                    // 这时在条带里找不到那一话，就退回本章第 1 页，
+                    // 绝不把上一话的页码当成本话的开章位置。
+                    var aligned = -1;
                     for (var pageIndex = 0; pageIndex < vm.Strip.Count; pageIndex++)
                     {
                         if (vm.Strip[pageIndex].ChapterIndex == trackChapter)
                         {
-                            index = pageIndex;
+                            aligned = pageIndex;
                             break;
                         }
                     }
+
+                    index = aligned >= 0 ? aligned : 0;
                 }
             }
 
@@ -1277,6 +1283,7 @@ public partial class ReaderView : UserControl
                 return;
             }
 
+
             // 换章/换文档的瞬间，旧文档排队的滚动回报会晚到：它带的是上一份页表的索引，
             // 套到刚重建的条带上会被 clamp 到末尾，底部轨道的高亮就跳到最后一格。
             // 消息里带着文档代号，对不上的直接丢；新文档自己会补一次 pos。
@@ -1629,7 +1636,7 @@ public partial class ReaderView : UserControl
     }
 
     /// <summary>浏览器取走了一页的字节：底部轨道把这一格点亮成「已加载」。</summary>
-    private void OnWebPageServed(int index)
+    private void OnWebPageServed(int index, long generation, string source)
     {
         // 这个回调在 HTTP 处理线程上触发，不能直接读 Vm（Avalonia 属性跨线程访问会抛
         // InvalidOperationException），只能把索引丢回 UI 线程再取视图模型。
@@ -1641,7 +1648,23 @@ public partial class ReaderView : UserControl
                     return;
                 }
 
-                vm.MarkWebPageLoaded(index);
+                // 换文档之后才到的旧请求（浏览器排队的那批）不能算成新文档的已加载：
+                // 索引虽然一样，指向的却是别的一页。代号对不上的直接丢。
+                if (_webHost is not { } servedHost || generation != servedHost.DocumentGeneration)
+                {
+                    return;
+                }
+
+                // 代号还没来得及变（条带已经换、文档还没重建）时，索引同样不可信：
+                // 一律按页面地址找回当前条带里真正的那一格，找不到就当这条请求已经作废。
+                for (var stripIndex = 0; stripIndex < vm.Strip.Count; stripIndex++)
+                {
+                    if (string.Equals(vm.Strip[stripIndex].Source, source, StringComparison.Ordinal))
+                    {
+                        vm.MarkWebPageLoaded(stripIndex);
+                        break;
+                    }
+                }
             },
             DispatcherPriority.Background);
     }
@@ -2550,8 +2573,17 @@ public partial class ReaderView : UserControl
             return;
         }
 
+        // 换话时立刻让网页立起加载遮罩：页面列表还要等网络，这段时间旧文档若停在原地，
+        // 读者看到的就是「按了下一话没反应」，过几秒才突然跳过去。
+        if (e.PropertyName == nameof(ReaderViewModel.IsJumping) && _vm is { IsJumping: true } && _webView is { } loadingWeb)
+        {
+            _ = TryInvokeWebAsync("window.__load && window.__load(true, '正在载入章节…');", loadingWeb);
+            return;
+        }
+
         // 进入阅读器（或切换章节）时总是从顶栏可见的状态开始，
         // 空闲计时器只有在加载遮罩消失之后才开始计时。
+
         if (e.PropertyName == nameof(ReaderViewModel.IsJumping) && _vm is { IsJumping: false } ready)
         {
             ready.IsChromeVisible = true;

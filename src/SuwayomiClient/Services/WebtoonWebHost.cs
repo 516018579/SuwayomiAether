@@ -235,8 +235,12 @@ public sealed class WebtoonWebHost : IAsyncDisposable
         _html = null;
     }
 
-    /// <summary>某一页的图片字节已经交给浏览器（索引为文档索引＝条带索引）。</summary>
-    public event Action<int>? PageServed;
+    /// <summary>
+    /// 某一页的图片字节已经交给浏览器（索引为文档索引＝条带索引）。
+    /// 第二个参数是请求发出时所属的文档代号：换文档之后才到的旧请求不能被算成
+    /// 新文档的「已加载」，否则底部轨道会把新一话的格子提前点亮。
+    /// </summary>
+    public event Action<int, long, string>? PageServed;
 
     public Task StartAsync()
     {
@@ -327,6 +331,17 @@ public sealed class WebtoonWebHost : IAsyncDisposable
                 && index >= 0
                 && index < document.Pages.Count)
             {
+                // 图片地址里带着生成时的文档代号：换文档之后才到的旧请求必须丢掉，
+                // 否则它会被当成新文档的同一索引，把那一格提前点亮（图片却根本没取）。
+                var requestGeneration = ParseGeneration(query);
+                if (requestGeneration is { } staleGeneration && staleGeneration != _generation)
+                {
+                    await WriteResponseAsync(stream, 404, "Not Found", "text/plain", Array.Empty<byte>(), "no-store", ct)
+                        .ConfigureAwait(false);
+                    return;
+                }
+
+                var servedGeneration = _generation;
                 var page = document.Pages[index];
 
                 // 网页里的「重试」带一个变化的查询参数：这时先丢掉磁盘缓存再取，
@@ -379,7 +394,9 @@ public sealed class WebtoonWebHost : IAsyncDisposable
                     .ConfigureAwait(false);
 
                 // 字节已经交到浏览器手里：告诉宿主要把底部轨道这一格点亮成「已加载」。
-                PageServed?.Invoke(index);
+                // 连页面地址一起交出去：换话/重建条带之后，文档索引会指向别的页，
+                // 宿主只能按地址找回真正的那一格，否则会把新一话的格子点亮成已加载。
+                PageServed?.Invoke(index, servedGeneration, page.Source);
                 return;
             }
 
@@ -528,6 +545,15 @@ public sealed class WebtoonWebHost : IAsyncDisposable
         builder.Append("text-align:center;pointer-events:none;box-shadow:0 12px 30px rgba(0,0,0,0.5);");
         builder.Append("font:500 12.5px/1.45 -apple-system,\"Segoe UI\",\"Microsoft YaHei\",sans-serif;}\n");
         builder.Append("#toast.on{display:block;}\n");
+        // 换话遮罩：内嵌网页是独立原生表面，宿主的跳页遮罩压不到它上面，加载态只能由页面自己画。
+        // 新文档刚建好时先空等 140ms 再立起来：命中缓存时图片几乎立刻就到，不能让读者闪一下黑幕。
+        builder.Append("#load{position:fixed;inset:0;z-index:46;display:none;align-items:center;justify-content:center;");
+        builder.Append("flex-direction:column;gap:12px;background:rgba(9,10,15,0.78);color:#c9cede;");
+        builder.Append("font:500 12.5px/1.4 -apple-system,\"Segoe UI\",\"Microsoft YaHei\",sans-serif;}\n");
+        builder.Append("#load.on{display:flex;}\n");
+        builder.Append("#load .sp{width:24px;height:24px;border-radius:50%;border:2.5px solid rgba(124,107,255,0.28);");
+        builder.Append("border-top-color:#7c6bff;animation:spin 0.9s linear infinite;}\n");
+        builder.Append("#load .tx{color:#c9cede;}\n");
         builder.Append("#toast.err{border-color:rgba(255,107,129,0.65);color:#ffd7dd;}\n");
         // 翻译气泡的右键菜单：网页是独立的原生表面，Avalonia 的 MenuSurface 会整块被它盖住，
         // 所以菜单这一层也由页面自己画，选中后再把动作发回宿主。
@@ -699,6 +725,7 @@ builder.Append("transform:translateX(-50%);white-space:nowrap;}\n");
         builder.Append("</style>\n</head>\n<body class=\"").Append(_dark ? "dark" : "light").Append("\">\n");
 
         builder.Append("<div id=\"top\"></div>\n<div id=\"view\"></div>\n<div id=\"bot\"></div>\n");
+        builder.Append("<div id=\"load\"><span class=\"sp\"></span><span class=\"tx\">正在载入章节…</span></div>\n");
         // 底部进度条与右下角按钮组的空壳：内容由脚本按宿主推来的状态填。
         builder.Append("<div id=\"track\"></div>\n");
         builder.Append("<div id=\"nav\">");
@@ -892,6 +919,32 @@ builder.Append("transform:translateX(-50%);white-space:nowrap;}\n");
   var GEN = window.__gen || 0;
   window.__gen = null;
 
+  // 换话/跳页时的加载遮罩：宿主会在 IsJumping 变 true 时调 __load(true)，
+  // 新文档自己则在「第一张图画出来之前」立起来，图片一到就撤。
+  var loadEl = document.getElementById('load');
+  var loadDone = false;
+  // forced 是宿主按下的遮罩（换话期间旧文档也要盖住）：它只由宿主撤，
+  // 页面里图片陆续到达不能把它关掉，否则旧文档一亮一暗，看起来像加载失败。
+  var loadForced = false;
+  var loadGuard = 0;
+  window.__load = function (on, text) {
+    if (!loadEl) { return; }
+    loadForced = !!on;
+    // 兜底：图源卡死时不能让遮罩一直盖着，20 秒后无论如何交给页面自己收。
+    clearTimeout(loadGuard);
+    if (on) {
+      loadGuard = setTimeout(function () { loadForced = false; window.__load(false); }, 20000);
+    }
+    if (text) { var tx = loadEl.querySelector('.tx'); if (tx) { tx.textContent = text; } }
+    if (on) { loadEl.classList.add('on'); } else { loadEl.classList.remove('on'); }
+  };
+  // 页面自己的遮罩：新文档在第一张图到达时撤掉，宿主按下的时候不动。
+  window.__loadDone = function () {
+    if (loadForced) { return; }
+    window.__load(false);
+  };
+  setTimeout(function () { if (!loadDone) { window.__load(true, '正在载入章节…'); } }, 140);
+
   var TR = window.__tr || [];
   window.__tr = null;
   var trOn = window.__trOn !== false;
@@ -995,6 +1048,8 @@ builder.Append("transform:translateX(-50%);white-space:nowrap;}\n");
     // 现在第一张图报错就挂出「正在重试…」（点不动），补试几次仍不成就换成可点的
     // 「重新加载这一页」；这中间只要 load 过一次，两个状态都会被清掉。
     function markWaiting() {
+      loadDone = true;
+      window.__loadDone();
       box.classList.add('waiting');
       button.textContent = '正在重试…';
       button.disabled = true;
@@ -1030,6 +1085,9 @@ builder.Append("transform:translateX(-50%);white-space:nowrap;}\n");
       button.textContent = '重新加载这一页';
       button.disabled = false;
       learnSize(k, img);
+      // 画面已经有了，撤掉换话遮罩（新文档首图到达也就意味着这一话真的能看了）。
+      loadDone = true;
+      window.__loadDone();
       // 补试成功之后要把宿主的失败标记撤掉：否则重试按钮和底部轨道会一直挂着
       // 「这一页坏了」，而画面上其实已经好了。
       send({ t: 'ok', i: k });
@@ -2283,6 +2341,21 @@ builder.Append("transform:translateX(-50%);white-space:nowrap;}\n");
     private static string Num(double value)
     {
         return value.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>从取图查询串里取出文档代号（<c>g=</c>），没有就返回 null。</summary>
+    private static long? ParseGeneration(string query)
+    {
+        foreach (var pair in query.Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (pair.StartsWith("g=", StringComparison.Ordinal)
+                && long.TryParse(pair[2..], out var generation))
+            {
+                return generation;
+            }
+        }
+
+        return null;
     }
 
     private static string ContentTypeOf(byte[] bytes)
