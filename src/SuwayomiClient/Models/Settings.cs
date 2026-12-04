@@ -348,6 +348,12 @@ public sealed class ReaderSettings
     /// </summary>
     public string SuperResolutionTier { get; set; } = "auto";
 
+    /// <summary>
+    /// 阅读区里页面的宽度百分比（30–150）。100% 对应设计基准列宽（920px），
+    /// 阅读器底部的宽度拖动条会改它并立即存盘。
+    /// </summary>
+    public double ImageWidthPercent { get; set; } = 100;
+
     public ReaderSettings Clone() => (ReaderSettings)MemberwiseClone();
 }
 

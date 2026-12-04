@@ -978,6 +978,27 @@ public partial class SettingsViewModel : ViewModelBase
         _shell.RefreshOpenReader();
     }
 
+    /// <summary>默认图片宽度百分比（条漫列宽，100 = 920pt 基准）。阅读时 Ctrl+滚轮是临时值，不写回这里。</summary>
+    [ObservableProperty]
+    private double _imageWidthPercent = 100;
+
+    partial void OnImageWidthPercentChanged(double value)
+    {
+        var clamped = Math.Clamp(value, 20, 150);
+        if (Math.Abs(clamped - value) > 0.01)
+        {
+            ImageWidthPercent = clamped;
+            return;
+        }
+
+        var reader = _shell.Settings.Reader;
+        if (Math.Abs(reader.ImageWidthPercent - clamped) > 0.01)
+        {
+            reader.ImageWidthPercent = clamped;
+            SettingsStore.Save(_shell.Settings);
+        }
+    }
+
     [ObservableProperty]
     private string _ocrLanguage = "auto";
 
@@ -1097,6 +1118,7 @@ public partial class SettingsViewModel : ViewModelBase
         SourceLanguage = s.Ai.SourceLanguage;
         PreloadCountText = s.Reader.PreloadCount <= 0 ? string.Empty : s.Reader.PreloadCount.ToString(CultureInfo.InvariantCulture);
         SuperResolutionEnabled = s.Reader.SuperResolution;
+        ImageWidthPercent = s.Reader.ImageWidthPercent;
         UseLocalOcr = s.Ai.UseLocalOcr;
         OcrLanguage = string.IsNullOrWhiteSpace(s.Ai.OcrLanguage) ? "auto" : s.Ai.OcrLanguage;
         AutoOcrFirst = string.Equals(s.Ai.AutoOcrLanguage, "zh", StringComparison.OrdinalIgnoreCase) ? "中英日" : "韩文";
@@ -1151,6 +1173,7 @@ public partial class SettingsViewModel : ViewModelBase
         s.Ai.SourceLanguage = SourceLanguage;
         s.Reader.PreloadCount = ParsePreloadCount();
         s.Reader.SuperResolution = SuperResolutionEnabled;
+        s.Reader.ImageWidthPercent = ImageWidthPercent;
         s.Ai.UseLocalOcr = UseLocalOcr;
         s.Ai.OcrLanguage = string.IsNullOrWhiteSpace(OcrLanguage) ? "auto" : OcrLanguage;
         s.Ai.AutoOcrLanguage = AutoOcrFirst == "中英日" ? "zh" : "ko";

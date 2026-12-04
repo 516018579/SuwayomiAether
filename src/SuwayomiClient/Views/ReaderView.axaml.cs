@@ -808,6 +808,7 @@ public partial class ReaderView : UserControl
             _webHost.SetStatus(vm is { ShowNotice: true } ? vm.NoticeText : string.Empty, vm.IsTranslating);
             _webHost.SetFavorite(vm.IsFavorite, vm.CanFavorite);
             _webHost.SetSuperResolution(vm.CanSuperResolution, Services.SuperResolution.Tier);
+            _webHost.SetImageWidth(vm.ImageWidthPercent);
             for (var i = 0; i < vm.Strip.Count; i++)
             {
                 _webHost.SetPageTranslation(i, BuildWebBlocks(vm.Strip[i].Translation));
@@ -1359,6 +1360,14 @@ public partial class ReaderView : UserControl
                 // 由 ViewModel 统一改设置、重排队，再推回网页让图按新挡位重拉。
                 var srTier = root.TryGetProperty("v", out var srTierElement) ? srTierElement.GetString() : null;
                 vm.UseSuperResolutionCommand.Execute(srTier);
+            }
+            else if (kind == "imgw")
+            {
+                // 网页里 Ctrl+滚轮临时缩放列宽：v 是新的百分比，同样只改本次阅读。
+                if (root.TryGetProperty("v", out var widthElement) && widthElement.TryGetDouble(out var widthPercent))
+                {
+                    vm.ImageWidthPercent = Math.Clamp(widthPercent, 20, 150);
+                }
             }
             else if (kind == "chapter")
             {
@@ -2573,6 +2582,14 @@ public partial class ReaderView : UserControl
             return;
         }
 
+        // 图片宽度变了：网页文档的列宽由页面脚本按百分比自己算，宿主只把值推过去。
+        if (e.PropertyName == nameof(ReaderViewModel.ImageWidthPercent) && _vm is { } widthVm && _webView is { } widthWeb)
+        {
+            var pct = widthVm.ImageWidthPercent.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+            _ = widthWeb.InvokeScript($"window.__imgW && window.__imgW({pct});");
+            return;
+        }
+
         // 换话时立刻让网页立起加载遮罩：页面列表还要等网络，这段时间旧文档若停在原地，
         // 读者看到的就是「按了下一话没反应」，过几秒才突然跳过去。
         if (e.PropertyName == nameof(ReaderViewModel.IsJumping) && _vm is { IsJumping: true } && _webView is { } loadingWeb)
@@ -3551,6 +3568,14 @@ public partial class ReaderView : UserControl
     {
         if (Vm is not { } vm)
         {
+            return;
+        }
+
+        // Ctrl+滚轮：临时缩放列宽，只影响本次阅读，不写回设置里的默认值。
+        if (vm.IsWebtoon && e.KeyModifiers.HasFlag(KeyModifiers.Control))
+        {
+            vm.NudgeImageWidth(e.Delta.Y > 0 ? 5 : -5);
+            e.Handled = true;
             return;
         }
 

@@ -251,7 +251,7 @@
                      Foreground="{DynamicResource TextSecondaryBrush}" />
         </Border>
         <controls:PageSurface Aspect="{CompiledBinding Aspect}" HorizontalAlignment="Center"
-                              MaxWidth="920">
+                              MaxWidth="{CompiledBinding $parent[UserControl].((vm:ReaderViewModel)DataContext).PageMaxWidth}">
           <Border Classes="pagewrap" Background="{DynamicResource ReaderPageFillBrush}" ClipToBounds="True">
             <Panel>
               <arc:Skeleton IsVisible="{CompiledBinding IsLoadingImage}" Lines="6" Margin="32" VerticalAlignment="Center" IsAvatarVisible="True" />

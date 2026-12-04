@@ -220,6 +220,23 @@
             </StackPanel>
 
             <StackPanel Spacing="4" HorizontalAlignment="Left">
+              <arc:Slider Label="默认图片宽度" Width="420" HorizontalAlignment="Left"
+                          Minimum="20" Maximum="100" ThumbDiameter="12" TrackThickness="4"
+                          Value="{CompiledBinding ImageWidthPercent, Mode=TwoWay}">
+                <arc:Slider.Marks>
+                  <arc:SliderMark Value="20" Label="20" />
+                  <arc:SliderMark Value="40" Label="40" />
+                  <arc:SliderMark Value="60" Label="60" />
+                  <arc:SliderMark Value="80" Label="80" />
+                  <arc:SliderMark Value="100" Label="100" />
+                </arc:Slider.Marks>
+              </arc:Slider>
+              <TextBlock Classes="micro" Width="520" TextWrapping="Wrap"
+                         Foreground="{arc:ArcDesignTokenResource TextMuted}"
+                         Text="条漫模式每页的列宽百分比（100% = 920pt 基准列宽）。打开章节时按这个默认值显示；阅读中按住 Ctrl 滚轮可以临时缩放当前宽度，不会改这里的默认值。" />
+            </StackPanel>
+
+            <StackPanel Spacing="4" HorizontalAlignment="Left">
               <arc:Switch Content="低内存渲染（软件渲染）" IsChecked="{CompiledBinding LowMemoryRendering, Mode=TwoWay}"
                           HorizontalAlignment="Left" />
               <TextBlock Classes="micro" Width="520" TextWrapping="Wrap"

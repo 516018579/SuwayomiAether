@@ -928,6 +928,45 @@ public partial class ReaderViewModel : ViewModelBase
         RefreshSuperResolutionPages();
     }
 
+    // ======================= 图片宽度 =======================
+
+    /// <summary>设计基准列宽：原生每页与网页文档都以 920px 为 100%。</summary>
+    private const double BasePageWidth = 920;
+
+    /// <summary>页面宽度百分比（30–150）。100% 就是基准列宽。</summary>
+    [ObservableProperty]
+    private double _imageWidthPercent = 100;
+
+    /// <summary>原生条带里每页的最大宽度；网页那边由页面脚本按同一个百分比算自己的列宽。</summary>
+    public double PageMaxWidth => BasePageWidth * Math.Clamp(ImageWidthPercent, 30, 150) / 100;
+
+    public string ImageWidthLabel => $"图片宽度 {ImageWidthPercent:0}%";
+
+    partial void OnImageWidthPercentChanged(double value)
+    {
+        var clamped = Math.Clamp(value, 20, 150);
+        if (Math.Abs(clamped - value) > 0.01)
+        {
+            // 只夹范围，不做刻度吸附：宽度按实际值走，刻度只是视觉参考。
+            ImageWidthPercent = clamped;
+            return;
+        }
+
+        OnPropertyChanged(nameof(PageMaxWidth));
+        OnPropertyChanged(nameof(ImageWidthLabel));
+
+    }
+
+    /// <summary>Ctrl+滚轮临时缩放列宽（只影响当前阅读，不写回设置里的默认值）。</summary>
+    public void NudgeImageWidth(double delta) =>
+        ImageWidthPercent = Math.Clamp(ImageWidthPercent + delta, 20, 150);
+
+    /// <summary>网页里拖了宽度条：比例已经由页面脚本即时套用，这里只把设置同步回来。</summary>
+    public void SetImageWidthFromWeb(double percent) => ImageWidthPercent = Math.Clamp(percent, 20, 150);
+
+    /// <summary>打开章节时把存盘的宽度百分比套回去。</summary>
+    public void ApplyImageWidthSettings() => ImageWidthPercent = Math.Clamp(_shell.Settings.Reader.ImageWidthPercent, 20, 150);
+
     /// <summary>把设置里的超分开关/挡位同步到推理入口（打开章节时调用）。</summary>
     public void ApplySuperResolutionSettings()
     {
@@ -979,6 +1018,8 @@ public partial class ReaderViewModel : ViewModelBase
                 if (page.SuperResolutionWanted)
                 {
                     _ = page.EnsureUpgradedAsync();
+                    // 网页渲染没有 Avalonia 位图，预取 2× PNG 落盘让 /p/ 直接命中。
+                    _ = SuperResolution.GetUpgradedBytesAsync(page.Source);
                 }
             }
 
@@ -1514,6 +1555,7 @@ public partial class ReaderViewModel : ViewModelBase
 
         // 超分开关/挡位每次打开章节都从设置同步一次：设置页可能刚改过。
         ApplySuperResolutionSettings();
+        ApplyImageWidthSettings();
         OnPropertyChanged(nameof(CanSuperResolution));
         OnPropertyChanged(nameof(IsSuperResolutionOff));
         OnPropertyChanged(nameof(SuperResolutionMenuLabel));
@@ -2150,6 +2192,13 @@ public partial class ReaderViewModel : ViewModelBase
                 if (bytes is { Length: > 0 })
                 {
                     page.MarkLoaded();
+
+                    // 超分开着的时候，预加载的每一页都要顺带把 2× 图算出来（结果落 data/sr）。
+                    // 只在上屏那一刻才算，读者就会滚一页等一页；这里让推理跟着预加载走。
+                    if (SuperResolution.Enabled)
+                    {
+                        _ = SuperResolution.GetUpgradedBytesAsync(page.Source);
+                    }
                 }
             }));
         }
