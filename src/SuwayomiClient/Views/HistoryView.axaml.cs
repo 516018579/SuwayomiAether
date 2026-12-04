@@ -148,6 +148,13 @@ public partial class HistoryView : UserControl
         }
     }
 
+    /// <summary>点弹窗外的蒙层关掉「全部阅读记录」。</summary>
+    private void OnRecordsVeilPressed(object? sender, Avalonia.Input.PointerPressedEventArgs e)
+    {
+        _vm?.CloseRecordsCommand.Execute(null);
+        e.Handled = true;
+    }
+
     /// <summary>默认情况下 TextBox.Text 只在失去焦点时才同步到视图模型。</summary>
     private void OnSearchTextChanged(object? sender, TextChangedEventArgs e)
     {

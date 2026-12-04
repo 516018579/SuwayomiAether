@@ -7,6 +7,9 @@ namespace Suwayomi.Client.Services;
 public sealed class HistoryEntry
 {
     public int MangaId { get; set; }
+
+    /// <summary>服务端那一话的章节 id：换话时优先按它定位，章节编号在同一个漫画里会重复（例如分季重编）。</summary>
+    public int ChapterId { get; set; }
     public string Title { get; set; } = string.Empty;
     public string? Cover { get; set; }
     public double ChapterNumber { get; set; }
@@ -16,6 +19,10 @@ public sealed class HistoryEntry
     public string? Source { get; set; }
     public DateTimeOffset ReadAt { get; set; }
 
+    /// <summary>同一条记录（同一作品+同一话+同一时间）的判重键，用于合并多页历史。
+    /// </summary>
+    [JsonIgnore]
+    public string RecordKey => $"{MangaId}|{ChapterId}|{ChapterNumber:0.###}|{ChapterName}|{ReadAt:O}";
     [JsonIgnore]
     public string ChapterLabel
     {

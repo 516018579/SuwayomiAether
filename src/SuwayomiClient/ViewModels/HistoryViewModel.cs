@@ -51,6 +51,7 @@ public partial class HistoryMangaRow : ObservableObject
     public HistoryMangaRow(HistoryRow latest)
     {
         _latest = latest;
+        Merge(latest);
     }
 
     private HistoryRow _latest;
@@ -65,12 +66,42 @@ public partial class HistoryMangaRow : ObservableObject
     public void UpdateLatest(HistoryRow latest)
     {
         _latest = latest;
+        Merge(latest);
         OnPropertyChanged(nameof(ChapterLabel));
         OnPropertyChanged(nameof(TimeLabel));
         OnPropertyChanged(nameof(Subtitle));
         OnPropertyChanged(nameof(Percent));
     }
 
+    /// <summary>这部作品在已加载记录里出现过的每一条（最新在前），展开弹窗里逐条列出。</summary>
+    public ObservableCollection<HistoryRow> Records { get; } = [];
+
+    private readonly HashSet<string> _recordKeys = new(StringComparer.Ordinal);
+
+    /// <summary>把一条记录并进这部作品；重复记录（翻页时同一话又出现）返回 false。</summary>
+    public bool Merge(HistoryRow row)
+    {
+        if (!_recordKeys.Add(row.Entry.RecordKey))
+        {
+            return false;
+        }
+
+        // 服务端按最新在前返回，这里也按时间倒序插，弹窗里就是「最近读的在上」。
+        var index = 0;
+        while (index < Records.Count && Records[index].Entry.ReadAt >= row.Entry.ReadAt)
+        {
+            index++;
+        }
+
+        Records.Insert(index, row);
+        OnPropertyChanged(nameof(RecordCount));
+        OnPropertyChanged(nameof(RecordCountLabel));
+        return true;
+    }
+
+    public int RecordCount => Records.Count;
+
+    public string RecordCountLabel => RecordCount <= 1 ? "1 条记录" : $"{RecordCount} 条记录";
     public string Title => Latest.Title;
 
     public string ChapterLabel => Latest.ChapterLabel;
@@ -179,6 +210,32 @@ public partial class HistoryViewModel : ViewModelBase
     [ObservableProperty]
     private string _summary = "正在读取阅读记录…";
 
+    /// <summary>「这条作品的全部记录」弹窗是否打开。</summary>
+    [ObservableProperty]
+    private bool _isRecordsOpen;
+
+    [ObservableProperty]
+    private HistoryMangaRow? _recordsRow;
+
+    [ObservableProperty]
+    private string _recordsTitle = string.Empty;
+
+    [RelayCommand]
+    private void OpenRecords(HistoryMangaRow? row)
+    {
+        if (row is null)
+        {
+            return;
+        }
+
+        RecordsRow = row;
+        RecordsTitle = row.Title;
+        IsRecordsOpen = true;
+    }
+
+    [RelayCommand]
+    private void CloseRecords() => IsRecordsOpen = false;
+
     private int _offset;
 
     [ObservableProperty]
@@ -275,6 +332,7 @@ public partial class HistoryViewModel : ViewModelBase
             entries.Add(new HistoryEntry
             {
                 MangaId = row.MangaId,
+                ChapterId = row.ChapterId,
                 Title = row.MangaTitle,
                 Cover = row.ThumbnailUrl,
                 ChapterNumber = row.ChapterNumber,
@@ -332,9 +390,11 @@ public partial class HistoryViewModel : ViewModelBase
             _offset += page.Count;
             HasMore = page.Count >= PageSize;
 
-            var seen = new HashSet<string>(
-                _allRows.Select(row => row.Title.Trim()),
-                StringComparer.OrdinalIgnoreCase);
+            var byTitle = new Dictionary<string, HistoryMangaRow>(_allRows.Count, StringComparer.OrdinalIgnoreCase);
+            foreach (var existingRow in _allRows)
+            {
+                byTitle[existingRow.Title.Trim()] = existingRow;
+            }
 
             var added = 0;
             foreach (var item in page)
@@ -342,6 +402,7 @@ public partial class HistoryViewModel : ViewModelBase
                 var entry = new HistoryEntry
                 {
                     MangaId = item.MangaId,
+                    ChapterId = item.ChapterId,
                     Title = item.MangaTitle,
                     Cover = item.ThumbnailUrl,
                     ChapterNumber = item.ChapterNumber,
@@ -352,13 +413,17 @@ public partial class HistoryViewModel : ViewModelBase
                     ReadAt = item.ReadAt
                 };
 
-                // 同一部作品已经有一行（更近的记录），旧记录不再单独成行。
-                if (!seen.Add(entry.Title.Trim()))
+                var key = entry.Title.Trim();
+
+                // 同一部作品已经有一行（更近的记录）：旧记录不再单独成行，只并进它的记录弹窗。
+                if (byTitle.TryGetValue(key, out var known))
                 {
+                    known.Merge(new HistoryRow(entry));
                     continue;
                 }
 
                 var row = new HistoryMangaRow(new HistoryRow(entry));
+                byTitle[key] = row;
                 _allRows.Add(row);
 
                 // 只追加、不清空重建：清空会让所有卡片被拆掉重装——正在悬停的卡片要重新
@@ -395,26 +460,28 @@ public partial class HistoryViewModel : ViewModelBase
             existing[row.Title.Trim()] = row;
         }
 
-        // 条目按最新在前到达；同一部作品只保留最新这一条，每部漫画在列表里只占一行。
+        // 条目按最新在前到达；同一部作品在列表里只占一行，其余记录并进它的「全部记录」弹窗。
         var wanted = new List<HistoryMangaRow>(entries.Count);
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var byTitle = new Dictionary<string, HistoryMangaRow>(StringComparer.OrdinalIgnoreCase);
         foreach (var entry in entries)
         {
             var key = entry.Title.Trim();
             if (!seen.Add(key))
             {
+                if (byTitle.TryGetValue(key, out var same))
+                {
+                    same.Merge(new HistoryRow(entry));
+                }
+
                 continue;
             }
 
-            if (existing.TryGetValue(key, out var row))
-            {
-                row.UpdateLatest(new HistoryRow(entry));
-            }
-            else
-            {
-                row = new HistoryMangaRow(new HistoryRow(entry));
-            }
-
+            var row = existing.TryGetValue(key, out var reused)
+                ? reused
+                : new HistoryMangaRow(new HistoryRow(entry));
+            row.UpdateLatest(new HistoryRow(entry));
+            byTitle[key] = row;
             wanted.Add(row);
         }
 
@@ -543,6 +610,9 @@ public partial class HistoryViewModel : ViewModelBase
         {
             return;
         }
+
+        // 从「全部记录」弹窗里点进来时顺手关掉弹窗，返回时列表留在原处。
+        IsRecordsOpen = false;
 
         await _shell.OpenHistoryAsync(row.Entry).ConfigureAwait(true);
     }

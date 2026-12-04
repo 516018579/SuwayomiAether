@@ -403,15 +403,51 @@ public partial class MainWindowViewModel : ViewModelBase
             chapters = DemoLibrary.BuildChapters(manga.Id, Math.Max(demoIndex, 0));
         }
 
-        var index = 0;
-        for (var i = 0; i < chapters.Count; i++)
+        // 先用章节 id 精确定位：同一个漫画的章节编号会重复（分季重编号、外传），
+        // 服务端也可能把编号解析成 0，只按编号找会落到第一话上。
+        var index = -1;
+        if (entry.ChapterId > 0)
         {
-            if (System.Math.Abs(chapters[i].ChapterNumber - entry.ChapterNumber) < 0.001)
+            for (var i = 0; i < chapters.Count; i++)
             {
-                index = i;
-                break;
+                if (chapters[i].Id == entry.ChapterId)
+                {
+                    index = i;
+                    break;
+                }
             }
         }
+
+        if (index < 0 && entry.ChapterNumber > 0)
+        {
+            for (var i = 0; i < chapters.Count; i++)
+            {
+                if (System.Math.Abs(chapters[i].ChapterNumber - entry.ChapterNumber) < 0.001)
+                {
+                    index = i;
+                    break;
+                }
+            }
+        }
+
+        if (index < 0 && !string.IsNullOrWhiteSpace(entry.ChapterName))
+        {
+            var wanted = entry.ChapterName.Trim();
+            for (var i = 0; i < chapters.Count; i++)
+            {
+                if (string.Equals(chapters[i].Name.Trim(), wanted, System.StringComparison.Ordinal))
+                {
+                    index = i;
+                    break;
+                }
+            }
+        }
+
+        if (index < 0)
+        {
+            index = 0;
+        }
+
 
         OpenReader(manga, chapters, index);
     }

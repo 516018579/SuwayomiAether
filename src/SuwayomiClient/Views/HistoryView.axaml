@@ -116,6 +116,16 @@
                   <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6"
                               VerticalAlignment="Center">
                     <arc:Button Variant="Ghost" Size="Small"
+                                Command="{CompiledBinding $parent[ListBox].((vm:HistoryViewModel)DataContext).OpenRecordsCommand}"
+                                CommandParameter="{CompiledBinding}">
+                      <StackPanel Orientation="Horizontal" Spacing="6">
+                        <lucide:LucideIcon Kind="ChevronDown" Size="14"
+                                             Foreground="{arc:ArcDesignTokenResource TextSecondary}" />
+                        <TextBlock Text="{CompiledBinding RecordCountLabel}" FontSize="12" />
+                      </StackPanel>
+                      <arc:Tooltip.Tip>展开这部作品的全部阅读记录</arc:Tooltip.Tip>
+                    </arc:Button>
+                    <arc:Button Variant="Ghost" Size="Small"
                                 Command="{CompiledBinding $parent[ListBox].((vm:HistoryViewModel)DataContext).OpenCommand}"
                                 CommandParameter="{CompiledBinding}">
                       <TextBlock Text="继续阅读" FontSize="12" />
@@ -183,5 +193,57 @@
       <arc:Tooltip.Tip>回到顶部</arc:Tooltip.Tip>
     </controls:ScrollToTopButton>
 
+
+    <!-- ============================================ 全部阅读记录弹窗 -->
+    <Grid Grid.Row="0" Grid.RowSpan="3" IsVisible="{CompiledBinding IsRecordsOpen}" ZIndex="40">
+      <Border Background="#73000000" PointerPressed="OnRecordsVeilPressed" />
+      <Border Width="560" MaxHeight="560" HorizontalAlignment="Center" VerticalAlignment="Center"
+              CornerRadius="16" Padding="18"
+              Background="{arc:ArcDesignTokenResource SurfaceRaised}">
+        <Grid RowDefinitions="Auto,*,Auto" RowSpacing="10">
+          <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="10">
+            <StackPanel Grid.Column="0" Spacing="3">
+              <SelectableTextBlock Text="{CompiledBinding RecordsTitle}" FontSize="15" FontWeight="SemiBold"
+                                   TextTrimming="CharacterEllipsis" />
+              <TextBlock Text="{CompiledBinding RecordsRow.RecordCountLabel}" Classes="micro"
+                         Foreground="{arc:ArcDesignTokenResource TextMuted}" />
+            </StackPanel>
+            <arc:Button Grid.Column="1" Variant="Ghost" Size="Small"
+                        Command="{CompiledBinding CloseRecordsCommand}" Content="关闭" />
+          </Grid>
+
+          <ScrollViewer Grid.Row="1" MaxHeight="440">
+            <ItemsControl ItemsSource="{CompiledBinding RecordsRow.Records}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <arc:Button Variant="Text" Padding="0" HorizontalAlignment="Stretch"
+                              HorizontalContentAlignment="Stretch"
+                              Command="{CompiledBinding $parent[UserControl].((vm:HistoryViewModel)DataContext).OpenChapterCommand}"
+                              CommandParameter="{CompiledBinding}">
+                    <Grid ColumnDefinitions="*,Auto" Margin="2,7" ColumnSpacing="10"
+                          Width="{CompiledBinding $parent[Button].Bounds.Width}">
+                      <StackPanel Grid.Column="0" Spacing="3">
+                        <TextBlock Text="{CompiledBinding ChapterLabel}" FontSize="13"
+                                   TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{CompiledBinding ProgressLabel}" Classes="micro"
+                                   Foreground="{arc:ArcDesignTokenResource TextMuted}"
+                                   TextTrimming="CharacterEllipsis" />
+                      </StackPanel>
+                      <TextBlock Grid.Column="1" Text="{CompiledBinding TimeLabel}" Classes="micro"
+                                 VerticalAlignment="Center"
+                                 Foreground="{arc:ArcDesignTokenResource TextMuted}" />
+                    </Grid>
+                  </arc:Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+
+          <TextBlock Grid.Row="2" Classes="micro" TextWrapping="Wrap"
+                     Foreground="{arc:ArcDesignTokenResource TextMuted}"
+                     Text="只列出已经加载到的记录；列表向下滚动加载更多后，这里也会跟着变长。点任意一条直接打开那一话。" />
+        </Grid>
+      </Border>
+    </Grid>
   </Grid>
 </UserControl>
