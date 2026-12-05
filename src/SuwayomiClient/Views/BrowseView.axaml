@@ -172,8 +172,12 @@
                           BoxShadow="0 12 28 0 #66000000">
                     <Grid>
                       <Border Background="{DynamicResource BgElev2Brush}" />
-                      <Image Source="{CompiledBinding Cover}" Stretch="UniformToFill" />
-                      <Border VerticalAlignment="Bottom" Height="86" IsHitTestVisible="False">
+                      <arc:Skeleton Lines="6" Margin="16" VerticalAlignment="Center" IsAvatarVisible="True"
+                                   IsVisible="{CompiledBinding NeedsCover}" />
+                      <Image Source="{CompiledBinding Cover}" Stretch="UniformToFill"
+                             IsVisible="{CompiledBinding HasCover}" />
+                      <Border VerticalAlignment="Bottom" Height="86" IsHitTestVisible="False"
+                              IsVisible="{CompiledBinding HasCover}">
                         <Border.Background>
                           <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
                             <GradientStop Color="#00000000" Offset="0" />
